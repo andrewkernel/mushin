@@ -283,12 +283,29 @@ function buildMarkdownFromRecording(rec: SessionRecording, enhanced: boolean): s
 }
 
 export const AudioView: React.FC = () => {
-  const { createNewNote, showToast } = useWorkspaceStore();
+  const {
+    createNewNote,
+    showToast,
+    codexModel,
+    codexEffort,
+    aiProvider,
+    apiBaseUrl,
+    apiKey,
+    apiModel,
+  } = useWorkspaceStore();
 
   // Library & active clip
   const [recordings, setRecordings] = useState<SessionRecording[]>([DEMO_RECORDING]);
   const [activeId, setActiveId] = useState<string>(DEMO_ID);
   const [storageDir, setStorageDir] = useState<string>('~/.mushin/recordings');
+
+  // Audio-synced live lecture notes & "Explain Last 90s" companion
+  const [syncedNotes, setSyncedNotes] = useState<
+    Array<{ id: string; timeSec: number; timeLabel: string; text: string }>
+  >([]);
+  const [syncedDraft, setSyncedDraft] = useState('');
+  const [explaining90s, setExplaining90s] = useState(false);
+  const [explanation90s, setExplanation90s] = useState<string | null>(null);
 
   // Input devices & recording state
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
@@ -1439,6 +1456,141 @@ export const AudioView: React.FC = () => {
               })}
             </div>
           )}
+        </div>
+
+        {/* Audio-Synced Lecture Notes + Explain Last 90 Seconds */}
+        <div className="shell-outer">
+          <div className="flex items-center justify-between px-3.5 py-2 text-[12px]">
+            <span className="fw-510 text-[var(--fg)]">Audio-Synced Lecture Notes</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                disabled={explaining90s}
+                onClick={async () => {
+                  const anchorSec = recordingState === 'recording' ? recSeconds : currentTime;
+                  const windowRows = activeRecording.transcript.filter((r) => {
+                    const sec = parseClockToSeconds(r.time);
+                    return sec <= anchorSec + 10 && sec >= Math.max(0, anchorSec - 90);
+                  });
+                  const recentText = [
+                    ...windowRows.map((r) => `[${r.time}] ${r.speaker}: ${r.text}`),
+                    ...syncedNotes.slice(-4).map((n) => `[${n.timeLabel}] Student note: ${n.text}`),
+                  ].join('\n');
+                  const sourceText =
+                    recentText ||
+                    activeRecording.transcript
+                      .slice(-3)
+                      .map((r) => `[${r.time}] ${r.text}`)
+                      .join('\n') ||
+                    `Lecture: ${activeRecording.title}`;
+
+                  setExplaining90s(true);
+                  setExplanation90s(null);
+                  try {
+                    if (window.mushin?.codexAsk) {
+                      const res = await window.mushin.codexAsk({
+                        prompt:
+                          'A student just zoned out during this STEM lecture. Explain what was covered in the last 90 seconds in 3 clear bullet points: (1) Plain-English intuition, (2) Key equation or concept, (3) Why it matters next.',
+                        noteTitle: activeRecording.title,
+                        noteContent: sourceText,
+                        model: codexModel,
+                        effort: codexEffort === 'auto' ? 'low' : codexEffort,
+                        provider: aiProvider,
+                        apiBaseUrl,
+                        apiKey,
+                        apiModel,
+                      });
+                      if (res.ok && res.text) {
+                        setExplanation90s(res.text);
+                        return;
+                      }
+                    }
+                    setExplanation90s(
+                      `Quick Recap (${fmtClock(Math.max(0, anchorSec - 90))} – ${fmtClock(anchorSec)}):\n${sourceText}`
+                    );
+                  } finally {
+                    setExplaining90s(false);
+                  }
+                }}
+                className="btn-quiet px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[11px] text-[var(--fg)] hover:border-[var(--accent)] flex items-center gap-1.5 disabled:opacity-55"
+              >
+                <Sparkles className="w-3 h-3 text-[var(--accent)]" />
+                <span>{explaining90s ? 'Explaining…' : 'Explain Last 90s'}</span>
+              </button>
+              {syncedNotes.length > 0 && (
+                <button
+                  onClick={() => {
+                    const md = [
+                      `# ${activeRecording.title} — Synced Notes`,
+                      '',
+                      ...syncedNotes.map((n) => `- \`[${n.timeLabel}]\` ${n.text}`),
+                    ].join('\n');
+                    createNewNote(`${activeRecording.title} (Synced)`, 'Lectures', md);
+                    showToast('Saved audio-synced notes to Lectures');
+                  }}
+                  className="btn-quiet px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[11px] text-[var(--fg-2)] hover:text-[var(--fg)]"
+                >
+                  Save to Note
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="shell-inner p-3 space-y-2.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const text = syncedDraft.trim();
+                if (!text) return;
+                const timeSec = recordingState === 'recording' ? recSeconds : currentTime;
+                setSyncedNotes((prev) => [
+                  ...prev,
+                  {
+                    id: `sn-${Date.now()}`,
+                    timeSec,
+                    timeLabel: fmtClock(timeSec),
+                    text,
+                  },
+                ]);
+                setSyncedDraft('');
+              }}
+              className="flex items-center gap-2"
+            >
+              <span className="mono text-[11px] px-2 py-1 rounded bg-[var(--bg)] border border-[var(--border)] text-[var(--accent)] shrink-0">
+                {fmtClock(recordingState === 'recording' ? recSeconds : currentTime)}
+              </span>
+              <input
+                value={syncedDraft}
+                onChange={(e) => setSyncedDraft(e.target.value)}
+                placeholder="Type a quick lecture note and press Enter — stamps automatically at current audio time…"
+                className="flex-1 h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12.5px] text-[var(--fg)] placeholder:text-[var(--meta)] outline-none focus:border-[var(--accent)]"
+              />
+            </form>
+
+            {syncedNotes.length > 0 && (
+              <div className="space-y-1 max-h-40 overflow-y-auto">
+                {syncedNotes.map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => handleSeek(item.timeSec)}
+                    className="w-full text-left px-2.5 py-1.5 rounded-[6px] border border-[var(--border-soft)] bg-[var(--bg)] hover:border-[var(--accent)] flex items-center gap-2.5 text-[12px]"
+                  >
+                    <span className="mono text-[10.5px] text-[var(--accent)] shrink-0">
+                      {item.timeLabel}
+                    </span>
+                    <span className="text-[var(--fg-2)] truncate">{item.text}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {explanation90s && (
+              <div className="p-3 rounded-[7px] border border-[var(--accent)]/40 bg-[var(--bg)] text-[12.5px] leading-relaxed text-[var(--fg-2)] whitespace-pre-wrap">
+                <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--accent)] fw-510 mb-1">
+                  Last 90 Seconds — Quick Breakdown
+                </div>
+                {explanation90s}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

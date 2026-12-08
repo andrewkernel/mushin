@@ -44,6 +44,28 @@ export function normalizeCustomPrompt(customPrompt?: string): string | undefined
   return cleaned ? cleaned.slice(0, 600) : undefined;
 }
 
+export function combineNotesForStudio(
+  notes: Array<{ title: string; folder: string; content: string }>,
+  scopeLabel?: string
+): { title: string; folder: string; content: string; sourceCount: number } {
+  if (notes.length <= 1) {
+    const single = notes[0] || { title: 'Untitled', folder: 'Inbox', content: '' };
+    return {
+      title: single.title,
+      folder: single.folder,
+      content: single.content,
+      sourceCount: notes.length,
+    };
+  }
+  const title = scopeLabel || `${notes[0].folder} (${notes.length} notes)`;
+  const folder = notes[0].folder;
+  const perNoteBudget = Math.max(1200, Math.floor(11000 / notes.length));
+  const combined = notes
+    .map((n, idx) => `### Source ${idx + 1}: ${n.title} (${n.folder})\n\n${n.content.slice(0, perNoteBudget)}`)
+    .join('\n\n---\n\n');
+  return { title, folder, content: combined, sourceCount: notes.length };
+}
+
 export function buildStudioReportPrompt(kind: StudioReportKind, customPrompt?: string): string {
   const base = REPORT_PROMPTS[kind].instruction;
   const focus = normalizeCustomPrompt(customPrompt);

@@ -3,9 +3,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpen,
   CheckCircle2,
+  FileCode,
   FilePlus,
   FileText,
   FolderOpen,
+  FolderPlus,
   Keyboard,
   Layers,
   Loader2,
@@ -16,6 +18,7 @@ import {
   PanelLeft,
   Pencil,
   Pin,
+  Printer,
   Search,
   Settings,
   Share,
@@ -26,6 +29,7 @@ import {
 import { applyThemeTokens, THEMES } from './lib/themes';
 import { applyThemeCustomizations } from './lib/themeCustomizer';
 import { buildPortableHtml } from './lib/exportHtml';
+import { buildLatexDocument } from './lib/exportLatex';
 import { searchVaultNotes, type VaultSearchHit } from './lib/vaultGraph';
 import { useStudioStore } from './lib/studioStore';
 import { STUDIO_FOCUS_PRESETS } from './lib/studioPrompt';
@@ -33,6 +37,7 @@ import { useWorkspaceStore, type WorkspaceMode } from './store/useWorkspaceStore
 import { MushinLogo } from './components/MushinLogo';
 import { EditorView } from './components/EditorView';
 import { Overlays } from './components/Overlays';
+import { OnboardingModal } from './components/OnboardingModal';
 
 const GraphView = lazy(() => import('./components/GraphView').then((m) => ({ default: m.GraphView })));
 const AudioView = lazy(() => import('./components/AudioView').then((m) => ({ default: m.AudioView })));
@@ -54,6 +59,7 @@ export const App: React.FC = () => {
   const {
     vaultName,
     vaultPath,
+    customFolders,
     notes,
     activeNoteId,
     openTabIds,
@@ -64,6 +70,7 @@ export const App: React.FC = () => {
     renameNote,
     deleteNote,
     createNewNote,
+    createFolder,
     loadLocalVault,
     mode,
     setMode,
@@ -111,6 +118,10 @@ export const App: React.FC = () => {
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderDraft, setNewFolderDraft] = useState('');
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [studioScope, setStudioScope] = useState<'note' | 'folder' | 'vault'>('note');
   const [studioPrompt, setStudioPrompt] = useState('');
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -133,13 +144,38 @@ export const App: React.FC = () => {
     });
   }, [activeTheme, accentOverride, editorFontSize, editorMaxWidth, customCss]);
 
-  // Detect real local Codex CLI + auth on startup
+  // Detect real local Codex CLI + auth on startup, and auto-reopen last local vault folder
+  const autoReopenedRef = useRef(false);
   useEffect(() => {
-    if (!window.mushin?.codexStatus) return;
-    window.mushin.codexStatus().then((st) => {
-      setCodexRuntime(st.available && st.loggedIn, st.version);
-    });
-  }, [setCodexRuntime]);
+    if (window.mushin?.codexStatus) {
+      window.mushin.codexStatus().then((st) => {
+        setCodexRuntime(st.available && st.loggedIn, st.version);
+      });
+    }
+    if (!autoReopenedRef.current && vaultPath && window.mushin?.loadVaultFolder) {
+      autoReopenedRef.current = true;
+      window.mushin
+        .loadVaultFolder(vaultPath)
+        .then((res) => {
+          if (res && res.files.length > 0) {
+            loadLocalVault(
+              res.name,
+              res.folderPath,
+              res.files.map((f) => ({
+                id: f.id,
+                title: f.title,
+                folder: f.folder,
+                filePath: f.filePath,
+                updatedAt: 'Local',
+                content: f.content,
+                backlinks: [],
+              }))
+            );
+          }
+        })
+        .catch(() => {});
+    }
+  }, [setCodexRuntime, vaultPath, loadLocalVault]);
 
   // Keep local SQLite FTS5 / BM25 vault index warm whenever notes or vaultPath change
   useEffect(() => {
@@ -289,7 +325,60 @@ export const App: React.FC = () => {
     showToast(`Opened vault "${res.name}" (${res.files.length} notes)`);
   }, [loadLocalVault, showToast]);
 
+  const handleExportPdf = useCallback(async () => {
+    if (!activeNote) return;
+    setExportMenuOpen(false);
+    const filename = `${activeNote.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`;
+    if (window.mushin?.exportPdf) {
+      const res = await window.mushin.exportPdf(filename);
+      if (res.ok) showToast(`Exported PDF: ${filename}`);
+    } else {
+      window.print();
+    }
+  }, [activeNote, showToast]);
+
+  const handleExportLatex = useCallback(async () => {
+    if (!activeNote) return;
+    setExportMenuOpen(false);
+    const tex = buildLatexDocument(activeNote);
+    const filename = `${activeNote.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.tex`;
+    if (window.mushin?.exportTextFile) {
+      const res = await window.mushin.exportTextFile(filename, tex, 'LaTeX Document', 'tex');
+      if (res.ok) showToast(`Exported LaTeX: ${filename}`);
+    } else {
+      const blob = new Blob([tex], { type: 'application/x-tex' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Downloaded ${filename}`);
+    }
+  }, [activeNote, showToast]);
+
+  const studioTargets = useMemo(() => {
+    if (!activeNote) return { notes: [] as typeof notes, label: '' };
+    if (studioScope === 'folder') {
+      const folderNotes = notes.filter((n) => n.folder === activeNote.folder);
+      return {
+        notes: folderNotes.length > 0 ? folderNotes : [activeNote],
+        label: `${activeNote.folder} (${folderNotes.length} notes)`,
+      };
+    }
+    if (studioScope === 'vault') {
+      const nonReport = notes.filter((n) => n.folder !== 'Reports').slice(0, 12);
+      const picked = nonReport.length > 0 ? nonReport : notes.slice(0, 12);
+      return {
+        notes: picked,
+        label: `${vaultName} (${picked.length} notes)`,
+      };
+    }
+    return { notes: [activeNote], label: activeNote.title };
+  }, [activeNote, notes, studioScope, vaultName]);
+
   const handleExportHtml = useCallback(async () => {
+    setExportMenuOpen(false);
     if (!activeNote) return;
     const html = buildPortableHtml(activeNote, activeTheme);
     const filename = `${activeNote.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.html`;
@@ -449,13 +538,16 @@ export const App: React.FC = () => {
 
   const groupedNotes = useMemo(() => {
     const map = new Map<string, typeof notes>();
+    customFolders.forEach((f) => {
+      if (!map.has(f)) map.set(f, []);
+    });
     notes.forEach((n) => {
       const list = map.get(n.folder) || [];
       list.push(n);
       map.set(n.folder, list);
     });
     return Array.from(map.entries());
-  }, [notes]);
+  }, [notes, customFolders]);
 
   const modeTitle: Record<WorkspaceMode, string> = {
     editor: activeNote ? `${activeNote.folder} / ${activeNote.title}` : 'Notebook',
@@ -486,6 +578,16 @@ export const App: React.FC = () => {
                 </span>
               </div>
               <div className="app-no-drag flex items-center gap-0.5">
+                <button
+                  onClick={() => {
+                    setCreatingFolder((v) => !v);
+                    setNewFolderDraft('');
+                  }}
+                  title="New Class Folder"
+                  className="btn-quiet p-1.5 rounded-[6px] text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--surface)]"
+                >
+                  <FolderPlus className="w-4 h-4" />
+                </button>
                 <button
                   onClick={() => createNewNote()}
                   title="New Note"
@@ -542,8 +644,32 @@ export const App: React.FC = () => {
               })}
             </div>
 
-            {/* Scrollable Vault Notes Tree with Pinned Section + Inline Rename/Pin/Delete */}
+            {/* Scrollable Vault Notes Tree with Pinned Section + Class Folder CRUD */}
             <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
+              {creatingFolder && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (newFolderDraft.trim()) {
+                      void createFolder(newFolderDraft.trim());
+                    }
+                    setCreatingFolder(false);
+                    setNewFolderDraft('');
+                  }}
+                  className="px-1"
+                >
+                  <input
+                    value={newFolderDraft}
+                    onChange={(e) => setNewFolderDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setCreatingFolder(false);
+                    }}
+                    placeholder="Class folder (e.g. MATH 240)"
+                    autoFocus
+                    className="w-full h-7 px-2 rounded-[6px] border border-[var(--accent)] bg-[var(--bg)] text-[12px] text-[var(--fg)] placeholder:text-[var(--meta)] outline-none"
+                  />
+                </form>
+              )}
               {pinnedNoteIds.length > 0 && (
                 <div className="space-y-0.5">
                   <div className="px-2.5 pb-1 text-[11px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510 flex items-center gap-1.5">
@@ -771,13 +897,52 @@ export const App: React.FC = () => {
               {focusMode && <span>Exit Focus</span>}
             </button>
 
-            <button
-              onClick={handleExportHtml}
-              className="btn-quiet h-8 px-3 rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[12.5px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center gap-1.5 fw-510"
-            >
-              <Share className="w-3.5 h-3.5" />
-              <span>Export HTML</span>
-            </button>
+            {/* Multi-format Export Popover (Interactive HTML / Print-Ready PDF / LaTeX .tex) */}
+            <div className="relative">
+              <button
+                onClick={() => setExportMenuOpen((v) => !v)}
+                className="btn-quiet h-8 px-3 rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[12.5px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center gap-1.5 fw-510"
+              >
+                <Share className="w-3.5 h-3.5" />
+                <span>Export</span>
+              </button>
+              {exportMenuOpen && (
+                <div className="absolute right-0 mt-2 w-[230px] z-40 shell-outer shadow-2xl">
+                  <div className="shell-inner p-1.5 space-y-0.5 text-[12px]">
+                    <button
+                      onClick={handleExportHtml}
+                      className="btn-quiet w-full px-2.5 py-2 rounded-[6px] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-2 text-[var(--fg)]"
+                    >
+                      <Share className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                      <div>
+                        <div className="fw-510">Interactive HTML</div>
+                        <div className="text-[10.5px] text-[var(--meta)]">Offline sims + mind map</div>
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => void handleExportPdf()}
+                      className="btn-quiet w-full px-2.5 py-2 rounded-[6px] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-2 text-[var(--fg)]"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                      <div>
+                        <div className="fw-510">Print-Ready PDF</div>
+                        <div className="text-[10.5px] text-[var(--meta)]">Clean cheat sheet / homework</div>
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => void handleExportLatex()}
+                      className="btn-quiet w-full px-2.5 py-2 rounded-[6px] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-2 text-[var(--fg)]"
+                    >
+                      <FileCode className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                      <div>
+                        <div className="fw-510">LaTeX (.tex)</div>
+                        <div className="text-[10.5px] text-[var(--meta)]">Overleaf &amp; academic ready</div>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* NotebookLM-style Background Studio Jobs Pill & Popover */}
             <div className="relative">
@@ -818,8 +983,34 @@ export const App: React.FC = () => {
                   <div className="shell-inner p-3 space-y-3">
                     {activeNote && (
                       <div className="space-y-2.5">
-                        <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
-                          Generate in Background · {activeNote.title.slice(0, 26)}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510 truncate">
+                            Sources · {studioTargets.label.slice(0, 28)}
+                          </div>
+                        </div>
+
+                        {/* Multi-source NotebookLM scope selector */}
+                        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-[6px] border border-[var(--border-soft)] bg-[var(--bg)] text-[10.5px]">
+                          {(
+                            [
+                              { id: 'note', label: 'This Note' },
+                              { id: 'folder', label: 'Class Folder' },
+                              { id: 'vault', label: 'All Notes' },
+                            ] as const
+                          ).map((sc) => (
+                            <button
+                              key={sc.id}
+                              type="button"
+                              onClick={() => setStudioScope(sc.id)}
+                              className={`py-1 rounded-[5px] transition-colors ${
+                                studioScope === sc.id
+                                  ? 'bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                                  : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                              }`}
+                            >
+                              {sc.label}
+                            </button>
+                          ))}
                         </div>
 
                         {/* Optional NotebookLM-style custom focus prompt */}
@@ -875,7 +1066,14 @@ export const App: React.FC = () => {
                             onClick={() => {
                               const prompt = studioPrompt.trim() || undefined;
                               setStudioPrompt('');
-                              void startBackgroundReport(activeNote, 'report', codexModel, codexEffort, prompt);
+                              void startBackgroundReport(
+                                studioTargets.notes,
+                                'report',
+                                codexModel,
+                                codexEffort,
+                                prompt,
+                                studioTargets.label
+                              );
                             }}
                             className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
                           >
@@ -886,7 +1084,14 @@ export const App: React.FC = () => {
                             onClick={() => {
                               const prompt = studioPrompt.trim() || undefined;
                               setStudioPrompt('');
-                              void startBackgroundReport(activeNote, 'study-guide', codexModel, codexEffort, prompt);
+                              void startBackgroundReport(
+                                studioTargets.notes,
+                                'study-guide',
+                                codexModel,
+                                codexEffort,
+                                prompt,
+                                studioTargets.label
+                              );
                             }}
                             className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
                           >
@@ -897,7 +1102,14 @@ export const App: React.FC = () => {
                             onClick={() => {
                               const prompt = studioPrompt.trim() || undefined;
                               setStudioPrompt('');
-                              void startBackgroundReport(activeNote, 'briefing', codexModel, codexEffort, prompt);
+                              void startBackgroundReport(
+                                studioTargets.notes,
+                                'briefing',
+                                codexModel,
+                                codexEffort,
+                                prompt,
+                                studioTargets.label
+                              );
                             }}
                             className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
                           >
@@ -908,7 +1120,13 @@ export const App: React.FC = () => {
                             onClick={() => {
                               const prompt = studioPrompt.trim() || undefined;
                               setStudioPrompt('');
-                              void startBackgroundQuiz(activeNote, codexModel, codexEffort, prompt);
+                              void startBackgroundQuiz(
+                                studioTargets.notes,
+                                codexModel,
+                                codexEffort,
+                                prompt,
+                                studioTargets.label
+                              );
                             }}
                             className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
                           >
@@ -1123,6 +1341,7 @@ export const App: React.FC = () => {
       </AnimatePresence>
 
       <Overlays onOpenVault={handleOpenVault} onExportHtml={handleExportHtml} />
+      <OnboardingModal onOpenVault={handleOpenVault} />
     </div>
   );
 };

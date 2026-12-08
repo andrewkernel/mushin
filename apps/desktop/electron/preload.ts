@@ -47,6 +47,10 @@ export interface CodexAskPayload {
   noteContent: string;
   model: string;
   effort: string;
+  provider?: 'codex' | 'ollama' | 'api';
+  apiBaseUrl?: string;
+  apiKey?: string;
+  apiModel?: string;
 }
 
 export interface CodexAskResult {
@@ -60,6 +64,7 @@ export interface MushinBridge {
   platform: NodeJS.Platform;
   // Vault & Export
   openVaultFolder: () => Promise<{ folderPath: string; name: string; files: VaultNoteFile[] } | null>;
+  loadVaultFolder: (folderPath: string) => Promise<{ folderPath: string; name: string; files: VaultNoteFile[] } | null>;
   writeNoteFile: (filePath: string, content: string) => Promise<{ ok: boolean }>;
   createNoteFile: (
     vaultPath: string,
@@ -67,6 +72,17 @@ export interface MushinBridge {
     title: string,
     content: string
   ) => Promise<{ ok: boolean; filePath?: string; title?: string }>;
+  createVaultFolder: (vaultPath: string, folderName: string) => Promise<{ ok: boolean; folder?: string }>;
+  moveNoteFile: (
+    vaultPath: string,
+    oldFilePath: string,
+    targetFolder: string
+  ) => Promise<{ ok: boolean; filePath?: string; error?: string }>;
+  saveVaultAsset: (
+    vaultPath: string | null,
+    base64Data: string,
+    mimeType: string
+  ) => Promise<{ ok: boolean; filePath?: string; relativePath?: string; dataUrl?: string }>;
   renameNoteFile: (
     oldFilePath: string,
     newTitle: string
@@ -81,6 +97,13 @@ export interface MushinBridge {
     error?: string;
   }>;
   exportPortableHtml: (suggestedName: string, htmlContent: string) => Promise<{ ok: boolean; filePath?: string }>;
+  exportPdf: (suggestedName: string) => Promise<{ ok: boolean; filePath?: string }>;
+  exportTextFile: (
+    suggestedName: string,
+    content: string,
+    filterName: string,
+    extension: string
+  ) => Promise<{ ok: boolean; filePath?: string }>;
   openExternal: (url: string) => Promise<void>;
   // Local Vault Indexing & Full-Text Search
   indexRebuild: (payload: RebuildIndexInput) => Promise<RebuildIndexResult>;
@@ -109,14 +132,24 @@ export interface MushinBridge {
 const bridge: MushinBridge = {
   platform: process.platform,
   openVaultFolder: () => ipcRenderer.invoke('vault:open-folder'),
+  loadVaultFolder: (folderPath) => ipcRenderer.invoke('vault:load-folder', folderPath),
   writeNoteFile: (filePath, content) => ipcRenderer.invoke('vault:write-file', filePath, content),
   createNoteFile: (vaultPath, folder, title, content) =>
     ipcRenderer.invoke('vault:create-file', vaultPath, folder, title, content),
+  createVaultFolder: (vaultPath, folderName) =>
+    ipcRenderer.invoke('vault:create-folder', vaultPath, folderName),
+  moveNoteFile: (vaultPath, oldFilePath, targetFolder) =>
+    ipcRenderer.invoke('vault:move-file', vaultPath, oldFilePath, targetFolder),
+  saveVaultAsset: (vaultPath, base64Data, mimeType) =>
+    ipcRenderer.invoke('vault:save-asset', vaultPath, base64Data, mimeType),
   renameNoteFile: (oldFilePath, newTitle) => ipcRenderer.invoke('vault:rename-file', oldFilePath, newTitle),
   deleteNoteFile: (filePath) => ipcRenderer.invoke('vault:delete-file', filePath),
   pickAttachment: () => ipcRenderer.invoke('vault:pick-attachment'),
   exportPortableHtml: (suggestedName, htmlContent) =>
     ipcRenderer.invoke('export:portable-html', suggestedName, htmlContent),
+  exportPdf: (suggestedName) => ipcRenderer.invoke('export:pdf', suggestedName),
+  exportTextFile: (suggestedName, content, filterName, extension) =>
+    ipcRenderer.invoke('export:text-file', suggestedName, content, filterName, extension),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
 
   indexRebuild: (payload) => ipcRenderer.invoke('index:rebuild', payload),

@@ -6,6 +6,14 @@ import { applyThemeCustomizations } from '../lib/themeCustomizer';
 export type WorkspaceMode = 'editor' | 'graph' | 'audio' | 'practice' | 'settings';
 export type RightPanelTab = 'codex' | 'inspector';
 export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high' | 'xhigh';
+export type AiProviderKind = 'codex' | 'ollama' | 'api';
+
+export interface AiProviderConfig {
+  provider: AiProviderKind;
+  apiBaseUrl: string;
+  apiKey: string;
+  apiModel: string;
+}
 
 export const CODEX_MODELS = [
   { id: 'gpt-5.4', label: 'GPT-5.4' },
@@ -26,6 +34,9 @@ export const REASONING_EFFORTS: Array<{ id: ReasoningEffort; label: string }> = 
 const STORAGE_KEY = 'mushin.workspace.v1';
 
 interface PersistedWorkspace {
+  vaultName?: string;
+  vaultPath?: string | null;
+  customFolders?: string[];
   themeId?: string;
   useSerifHeadings?: boolean;
   accentOverride?: string | null;
@@ -34,6 +45,11 @@ interface PersistedWorkspace {
   customCss?: string;
   codexModel?: string;
   codexEffort?: ReasoningEffort;
+  aiProvider?: AiProviderKind;
+  apiBaseUrl?: string;
+  apiKey?: string;
+  apiModel?: string;
+  onboardingCompleted?: boolean;
   pinnedNoteIds?: string[];
   notes?: NoteItem[];
   activeNoteId?: string;
@@ -78,6 +94,7 @@ if (!initialTabs.includes(initialActiveId)) {
 interface WorkspaceState {
   vaultName: string;
   vaultPath: string | null;
+  customFolders: string[];
   notes: NoteItem[];
   activeNoteId: string;
   openTabIds: string[];
@@ -97,10 +114,16 @@ interface WorkspaceState {
   commandPaletteOpen: boolean;
   shortcutsModalOpen: boolean;
   quickCaptureOpen: boolean;
+  onboardingCompleted: boolean;
+  onboardingOpen: boolean;
   codexConnected: boolean;
   codexVersion: string;
   codexModel: string;
   codexEffort: ReasoningEffort;
+  aiProvider: AiProviderKind;
+  apiBaseUrl: string;
+  apiKey: string;
+  apiModel: string;
   codexModalOpen: boolean;
   codexPlan: string;
   toastMessage: string | null;
@@ -114,6 +137,8 @@ interface WorkspaceState {
   deleteNote: (id: string) => Promise<void>;
   duplicateNote: (id: string) => void;
   createNewNote: (title?: string, folder?: string, content?: string) => void;
+  createFolder: (folderName: string) => Promise<void>;
+  moveNoteToFolder: (noteId: string, targetFolder: string) => Promise<void>;
   loadLocalVault: (name: string, folderPath: string, notes: NoteItem[]) => void;
   setTheme: (id: string) => void;
   toggleSerifHeadings: () => void;
@@ -129,10 +154,13 @@ interface WorkspaceState {
   setCommandPaletteOpen: (open: boolean) => void;
   setShortcutsModalOpen: (open: boolean) => void;
   setQuickCaptureOpen: (open: boolean) => void;
+  setOnboardingOpen: (open: boolean) => void;
+  completeOnboarding: () => void;
   setCodexModalOpen: (open: boolean) => void;
   setCodexRuntime: (available: boolean, version: string) => void;
   setCodexModel: (model: string) => void;
   setCodexEffort: (effort: ReasoningEffort) => void;
+  setAiConfig: (partial: Partial<AiProviderConfig>) => void;
   connectCodex: (plan: string) => void;
   disconnectCodex: () => void;
   showToast: (msg: string) => void;
@@ -140,6 +168,9 @@ interface WorkspaceState {
 
 function persistSnapshot(state: WorkspaceState) {
   savePersisted({
+    vaultName: state.vaultName,
+    vaultPath: state.vaultPath,
+    customFolders: state.customFolders,
     themeId: state.themeId,
     useSerifHeadings: state.useSerifHeadings,
     accentOverride: state.accentOverride,
@@ -148,6 +179,11 @@ function persistSnapshot(state: WorkspaceState) {
     customCss: state.customCss,
     codexModel: state.codexModel,
     codexEffort: state.codexEffort,
+    aiProvider: state.aiProvider,
+    apiBaseUrl: state.apiBaseUrl,
+    apiKey: state.apiKey,
+    apiModel: state.apiModel,
+    onboardingCompleted: state.onboardingCompleted,
     pinnedNoteIds: state.pinnedNoteIds,
     notes: state.vaultPath ? undefined : state.notes,
     activeNoteId: state.vaultPath ? undefined : state.activeNoteId,
@@ -167,8 +203,9 @@ function syncThemeToDom(state: WorkspaceState) {
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
-  vaultName: 'MIT-STEM Vault',
-  vaultPath: null,
+  vaultName: persisted.vaultName || 'MIT-STEM Vault',
+  vaultPath: persisted.vaultPath ?? null,
+  customFolders: Array.isArray(persisted.customFolders) ? persisted.customFolders : [],
   notes: initialNotes,
   activeNoteId: initialActiveId,
   openTabIds: initialTabs,
@@ -188,10 +225,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   commandPaletteOpen: false,
   shortcutsModalOpen: false,
   quickCaptureOpen: false,
+  onboardingCompleted: persisted.onboardingCompleted ?? false,
+  onboardingOpen: !(persisted.onboardingCompleted ?? false),
   codexConnected: true,
   codexVersion: '',
   codexModel: persisted.codexModel || 'gpt-5.4',
   codexEffort: persisted.codexEffort || 'auto',
+  aiProvider: persisted.aiProvider || 'codex',
+  apiBaseUrl: persisted.apiBaseUrl || 'https://api.openai.com/v1',
+  apiKey: persisted.apiKey || '',
+  apiModel: persisted.apiModel || 'gpt-4o-mini',
   codexModalOpen: false,
   codexPlan: 'ChatGPT Subscription',
   toastMessage: null,
@@ -336,6 +379,44 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       persistSnapshot(get());
     }
   },
+  createFolder: async (folderName) => {
+    const trimmed = folderName.trim();
+    if (!trimmed) return;
+    const vaultPath = get().vaultPath;
+    let finalName = trimmed;
+    if (vaultPath && window.mushin?.createVaultFolder) {
+      const res = await window.mushin.createVaultFolder(vaultPath, trimmed);
+      if (res.ok && res.folder) finalName = res.folder;
+    }
+    set((s) => ({
+      customFolders: s.customFolders.includes(finalName)
+        ? s.customFolders
+        : [...s.customFolders, finalName],
+    }));
+    persistSnapshot(get());
+    get().showToast(`Created class folder "${finalName}"`);
+  },
+  moveNoteToFolder: async (noteId, targetFolder) => {
+    const state = get();
+    const note = state.notes.find((n) => n.id === noteId);
+    if (!note || note.folder === targetFolder) return;
+    let nextFilePath = note.filePath;
+    if (state.vaultPath && note.filePath && window.mushin?.moveNoteFile) {
+      const res = await window.mushin.moveNoteFile(state.vaultPath, note.filePath, targetFolder);
+      if (!res.ok) {
+        get().showToast(res.error || 'Could not move note on disk');
+        return;
+      }
+      nextFilePath = res.filePath || note.filePath;
+    }
+    set((s) => ({
+      notes: s.notes.map((n) =>
+        n.id === noteId ? { ...n, folder: targetFolder, filePath: nextFilePath, updatedAt: 'Just now' } : n
+      ),
+    }));
+    persistSnapshot(get());
+    get().showToast(`Moved "${note.title}" → ${targetFolder}`);
+  },
   loadLocalVault: (name, folderPath, notes) => {
     if (notes.length === 0) return;
     set({
@@ -346,6 +427,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       openTabIds: [notes[0].id],
       mode: 'editor',
     });
+    persistSnapshot(get());
   },
   setTheme: (id) => {
     const found: ThemeDefinition = THEMES.find((t) => t.id === id) || THEMES[0];
@@ -393,6 +475,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   setShortcutsModalOpen: (open) => set({ shortcutsModalOpen: open }),
   setQuickCaptureOpen: (open) => set({ quickCaptureOpen: open }),
+  setOnboardingOpen: (open) => set({ onboardingOpen: open }),
+  completeOnboarding: () => {
+    set({ onboardingCompleted: true, onboardingOpen: false });
+    persistSnapshot(get());
+  },
   setCodexModalOpen: (open) => set({ codexModalOpen: open }),
   setCodexRuntime: (available, version) =>
     set({ codexConnected: available, codexVersion: version }),
@@ -402,6 +489,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
   setCodexEffort: (codexEffort) => {
     set({ codexEffort });
+    persistSnapshot(get());
+  },
+  setAiConfig: (partial) => {
+    set((s) => ({
+      aiProvider: partial.provider ?? s.aiProvider,
+      apiBaseUrl: partial.apiBaseUrl ?? s.apiBaseUrl,
+      apiKey: partial.apiKey ?? s.apiKey,
+      apiModel: partial.apiModel ?? s.apiModel,
+    }));
     persistSnapshot(get());
   },
   connectCodex: (plan) => set({ codexConnected: true, codexPlan: plan, codexModalOpen: false }),

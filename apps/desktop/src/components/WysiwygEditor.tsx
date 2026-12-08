@@ -15,7 +15,10 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { TextSelection } from '@tiptap/pm/state';
 import {
   BarChart3,
+  BookOpen,
+  Calculator,
   Check,
+  CheckSquare,
   Code2,
   Heading2,
   Loader2,
@@ -23,8 +26,10 @@ import {
   Sigma,
   SlidersHorizontal,
   Sparkles,
+  Table,
   Trash2,
   TrendingUp,
+  Waves,
   X,
 } from 'lucide-react';
 import {
@@ -35,8 +40,16 @@ import {
   type MathMatch,
   type MathSuggestion,
 } from '../lib/mathParser';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { MathBlock } from './MathText';
-import { DiagramArtifact, FunctionPlotArtifact, ProjectileArtifact, SvdArtifact } from './Artifacts';
+import {
+  ComputeCellArtifact,
+  DiagramArtifact,
+  FourierArtifact,
+  FunctionPlotArtifact,
+  ProjectileArtifact,
+  SvdArtifact,
+} from './Artifacts';
 
 /* -------------------------------------------------------------------------- */
 /*  Markdown <-> TipTap JSON Round-Trip Conversion                            */
@@ -119,12 +132,31 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
-        attrs: { artifactType: artifactMatch[1].toLowerCase() as 'projectile' | 'svd' | 'plot' | 'diagram' },
+        attrs: {
+          artifactType: artifactMatch[1].toLowerCase() as
+            | 'projectile'
+            | 'svd'
+            | 'plot'
+            | 'diagram'
+            | 'compute'
+            | 'fourier',
+        },
+      });
+      i++;
+      continue;
+    }
+
+    // 1b. Standalone Markdown image: ![alt](src)
+    const imageMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imageMatch) {
+      content.push({
+        type: 'inlineImage',
+        attrs: { alt: imageMatch[1] || 'Pasted image', src: imageMatch[2] },
       });
       i++;
       continue;
@@ -337,15 +369,17 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
         break;
       }
       case 'artifactBlock': {
-        const kind =
-          block.attrs?.artifactType === 'svd'
-            ? 'svd'
-            : block.attrs?.artifactType === 'plot'
-              ? 'plot'
-              : block.attrs?.artifactType === 'diagram'
-                ? 'diagram'
-                : 'projectile';
+        const rawKind = String(block.attrs?.artifactType || 'projectile');
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier'].includes(rawKind)
+          ? rawKind
+          : 'projectile';
         out.push(`:::artifact ${kind}`);
+        break;
+      }
+      case 'inlineImage': {
+        const alt = String(block.attrs?.alt || 'Image');
+        const src = String(block.attrs?.src || '');
+        if (src) out.push(`![${alt}](${src})`);
         break;
       }
       case 'codeBlock': {
@@ -482,6 +516,46 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <BarChart3 className="w-4 h-4" />,
   },
   {
+    id: 'fourier',
+    command: '/fourier',
+    title: 'Fourier Series Synthesizer',
+    description: 'Interactive harmonic wave builder with live RMS error',
+    keywords: ['fourier', 'wave', 'harmonics', 'signal', 'physics', 'artifact'],
+    icon: <Waves className="w-4 h-4" />,
+  },
+  {
+    id: 'compute',
+    command: '/compute',
+    title: 'STEM Compute Cell',
+    description: 'Offline live variable & formula verification sandbox',
+    keywords: ['compute', 'calc', 'sandbox', 'python', 'variables', 'eval', 'artifact'],
+    icon: <Calculator className="w-4 h-4" />,
+  },
+  {
+    id: 'theorem',
+    command: '/theorem',
+    title: 'Theorem Callout',
+    description: 'Structured Theorem & Proof callout block',
+    keywords: ['theorem', 'proof', 'definition', 'lemma', 'callout', 'math'],
+    icon: <BookOpen className="w-4 h-4" />,
+  },
+  {
+    id: 'checklist',
+    command: '/checklist',
+    title: 'Exam Prep Checklist',
+    description: 'Insert a study or problem-set checklist',
+    keywords: ['checklist', 'todo', 'task', 'exam', 'pset'],
+    icon: <CheckSquare className="w-4 h-4" />,
+  },
+  {
+    id: 'table',
+    command: '/table',
+    title: 'Markdown Table',
+    description: 'Insert a lab data or formula reference table',
+    keywords: ['table', 'grid', 'lab', 'data', 'columns'],
+    icon: <Table className="w-4 h-4" />,
+  },
+  {
     id: 'divider',
     command: '/divider',
     title: 'Divider',
@@ -579,24 +653,21 @@ const BlockMathNodeView: React.FC<NodeViewProps> = ({ node, getPos, selected, ex
 };
 
 const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, extension }) => {
-  const artifactType =
-    node.attrs.artifactType === 'svd'
-      ? 'svd'
-      : node.attrs.artifactType === 'plot'
-        ? 'plot'
-        : node.attrs.artifactType === 'diagram'
-          ? 'diagram'
-          : 'projectile';
+  const rawType = String(node.attrs.artifactType || 'projectile');
   const callbacksRef = extension.options.callbacksRef as React.MutableRefObject<EditorCallbacks>;
 
   return (
     <NodeViewWrapper className="my-4 relative group" contentEditable={false}>
-      {artifactType === 'svd' ? (
+      {rawType === 'svd' ? (
         <SvdArtifact onExport={() => callbacksRef.current.onExportHtml()} />
-      ) : artifactType === 'plot' ? (
+      ) : rawType === 'plot' ? (
         <FunctionPlotArtifact onExport={() => callbacksRef.current.onExportHtml()} />
-      ) : artifactType === 'diagram' ? (
+      ) : rawType === 'diagram' ? (
         <DiagramArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'compute' ? (
+        <ComputeCellArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'fourier' ? (
+        <FourierArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -608,6 +679,40 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
           deleteNode();
         }}
         title="Remove interactive artifact"
+        className="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-2 -right-2 w-6 h-6 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--muted)] hover:text-[var(--fg)] flex items-center justify-center shadow-md cursor-pointer"
+      >
+        <X className="w-3 h-3" />
+      </button>
+    </NodeViewWrapper>
+  );
+};
+
+const InlineImageNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
+  const src = String(node.attrs.src || '');
+  const alt = String(node.attrs.alt || 'Pasted image');
+
+  return (
+    <NodeViewWrapper className="my-4 relative group" contentEditable={false}>
+      <div className="shell-outer inline-block max-w-full">
+        <div className="shell-inner p-2">
+          <img
+            src={src}
+            alt={alt}
+            className="max-h-[420px] max-w-full rounded-[6px] object-contain"
+          />
+          {alt && (
+            <div className="mt-1.5 text-[11px] text-[var(--meta)] mono px-1 truncate">{alt}</div>
+          )}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          deleteNode();
+        }}
+        title="Remove image"
         className="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-2 -right-2 w-6 h-6 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--muted)] hover:text-[var(--fg)] flex items-center justify-center shadow-md cursor-pointer"
       >
         <X className="w-3 h-3" />
@@ -707,7 +812,29 @@ function createCustomExtensions(callbacksRef: React.MutableRefObject<EditorCallb
     },
   });
 
-  return [InlineMath, BlockMath, ArtifactBlock];
+  const InlineImage = Node.create({
+    name: 'inlineImage',
+    group: 'block',
+    atom: true,
+    selectable: true,
+    addAttributes() {
+      return {
+        src: { default: '' },
+        alt: { default: 'Pasted image' },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'img[src]' }];
+    },
+    renderHTML({ HTMLAttributes }) {
+      return ['img', mergeAttributes(HTMLAttributes)];
+    },
+    addNodeView() {
+      return ReactNodeViewRenderer(InlineImageNodeView);
+    },
+  });
+
+  return [InlineMath, BlockMath, ArtifactBlock, InlineImage];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1330,6 +1457,90 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .run();
         break;
       }
+      case 'fourier': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'fourier' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'compute': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'compute' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'theorem': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            {
+              type: 'blockquote',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [
+                    { type: 'text', text: 'Theorem: ', marks: [{ type: 'bold' }] },
+                    { type: 'text', text: 'State assumptions and main result here.' },
+                  ],
+                },
+                {
+                  type: 'paragraph',
+                  content: [
+                    { type: 'text', text: 'Proof Sketch: ', marks: [{ type: 'italic' }] },
+                    { type: 'text', text: 'Key derivation step…' },
+                  ],
+                },
+              ],
+            },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'checklist': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            {
+              type: 'bulletList',
+              content: [
+                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '[ ] Review core definitions and theorems' }] }] },
+                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '[ ] Work through 2 practice derivations without notes' }] }] },
+                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '[ ] Check boundary conditions & units' }] }] },
+              ],
+            },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'table': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            {
+              type: 'codeBlock',
+              attrs: { language: 'markdown' },
+              content: [
+                {
+                  type: 'text',
+                  text: '| Variable | Meaning | Units |\n| --- | --- | --- |\n| v_0 | Initial velocity | m/s |\n| theta | Launch angle | rad |',
+                },
+              ],
+            },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
       case 'divider': {
         ed.chain().focus().setHorizontalRule().run();
         break;
@@ -1458,6 +1669,49 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       attributes: {
         class: 'mushin-wysiwyg outline-none min-h-[420px] pb-32',
         spellcheck: 'false',
+      },
+      handlePaste: (_view, event) => {
+        const items = event.clipboardData?.items;
+        if (!items) return false;
+        for (const item of Array.from(items)) {
+          if (item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (!file) continue;
+            event.preventDefault();
+            const reader = new FileReader();
+            reader.onload = async () => {
+              const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+              if (!dataUrl) return;
+              const base64 = dataUrl.split(',')[1] || '';
+              const ws = useWorkspaceStore.getState();
+              let finalSrc = dataUrl;
+              let label = `Screenshot (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+              if (window.mushin?.saveVaultAsset && base64) {
+                const saved = await window.mushin
+                  .saveVaultAsset(ws.vaultPath, base64, item.type)
+                  .catch(() => null);
+                if (saved?.ok && saved.dataUrl) {
+                  finalSrc = saved.dataUrl;
+                  if (saved.relativePath) label = saved.relativePath;
+                }
+              }
+              editorRef.current
+                ?.chain()
+                .focus()
+                .insertContent([
+                  { type: 'inlineImage', attrs: { src: finalSrc, alt: label } },
+                  { type: 'paragraph' },
+                ])
+                .run();
+              ws.showToast(
+                ws.vaultPath ? `Saved screenshot to ${label}` : 'Inserted screenshot into note'
+              );
+            };
+            reader.readAsDataURL(file);
+            return true;
+          }
+        }
+        return false;
       },
       handleKeyDown: (_view, event) => {
         const st = mathStateRef.current;

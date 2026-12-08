@@ -31,6 +31,8 @@ const spacedRepetition = await loadTsModule('src/lib/spacedRepetition.ts');
 const versionHistory = await loadTsModule('src/lib/versionHistory.ts');
 const outline = await loadTsModule('src/lib/outline.ts');
 const studioPrompt = await loadTsModule('src/lib/studioPrompt.ts');
+const computeCell = await loadTsModule('src/lib/computeCell.ts');
+const exportLatex = await loadTsModule('src/lib/exportLatex.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -200,4 +202,38 @@ test('studioPrompt: preserves default prompt when omitted and appends custom foc
     'Explain geometric rotation vs scaling'
   );
   assert.ok(fallbackCustom.includes('> **Custom Focus:** Explain geometric rotation vs scaling'));
+
+  const multi = studioPrompt.combineNotesForStudio(
+    [
+      { title: 'Lec 1', folder: 'PHYS 101', content: '# Kinematics' },
+      { title: 'Lec 2', folder: 'PHYS 101', content: '# Dynamics' },
+    ],
+    'PHYS 101 (2 notes)'
+  );
+  assert.equal(multi.sourceCount, 2);
+  assert.ok(multi.content.includes('Source 1: Lec 1') && multi.content.includes('Source 2: Lec 2'));
+});
+
+test('computeCell: evaluates chained STEM variables safely without eval()', () => {
+  const res = computeCell.evaluateComputeCell('# test\nv0 = 20\ntheta = pi / 4\ng = 10\nR = v0^2 * sin(2 * theta) / g');
+  assert.ok(Math.abs(res.variables.r - 40) < 1e-6);
+  const errRes = computeCell.evaluateComputeCell('bad = 2 + * (');
+  assert.ok(errRes.lines[0].error);
+});
+
+test('exportLatex: builds compilable .tex and Anki .tsv decks', () => {
+  const tex = exportLatex.buildLatexDocument({
+    title: 'Eigenvalues & SVD',
+    folder: 'MATH 240',
+    content: '# Overview\n\nLet $A = U\\Sigma V^T$.\n\n- Key property',
+  });
+  assert.ok(tex.includes('\\documentclass[11pt]{article}'));
+  assert.ok(tex.includes('Eigenvalues \\& SVD'));
+  assert.ok(tex.includes('$A = U\\Sigma V^T$'));
+  assert.ok(tex.includes('\\begin{itemize}'));
+
+  const cards = spacedRepetition.extractFlashcardsFromNotes(sampleVault.SAMPLE_NOTES);
+  const tsv = exportLatex.buildAnkiTsv(cards);
+  assert.ok(tsv.startsWith('#separator:tab'));
+  assert.ok(tsv.split('\n').length >= cards.length + 3);
 });

@@ -26,6 +26,12 @@ export const SettingsView: React.FC = () => {
     codexConnected,
     codexPlan,
     setCodexModalOpen,
+    aiProvider,
+    apiBaseUrl,
+    apiKey,
+    apiModel,
+    setAiConfig,
+    setOnboardingOpen,
     showToast,
   } = useWorkspaceStore();
 
@@ -425,6 +431,94 @@ export const SettingsView: React.FC = () => {
                   )}
                 </div>
                 <span className="mono text-[11px] text-[var(--muted)] shrink-0">localhost:11434</span>
+              </div>
+              {/* Universal AI Provider Selector (Codex / Ollama / Custom API Key) */}
+              <div className="p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[13px] fw-510 text-[var(--fg)]">Active Studio &amp; Study AI Engine</div>
+                    <p className="text-[12px] text-[var(--muted)] mt-0.5">
+                      Use your ChatGPT/Codex subscription, 100% offline Ollama, or any OpenAI-compatible API key.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setOnboardingOpen(true)}
+                    className="btn-quiet px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[11.5px] text-[var(--fg-2)] hover:text-[var(--fg)] shrink-0"
+                  >
+                    Setup Wizard
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-[12px]">
+                  {(
+                    [
+                      { id: 'codex', label: 'Codex CLI', sub: 'ChatGPT Sub' },
+                      { id: 'ollama', label: 'Local Ollama', sub: '100% Offline' },
+                      { id: 'api', label: 'API Key', sub: 'OpenAI / OpenRouter' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => {
+                        setAiConfig({ provider: opt.id });
+                        showToast(`AI engine switched to ${opt.label}`);
+                      }}
+                      className={`p-2.5 rounded-[7px] border text-left transition-colors ${
+                        aiProvider === opt.id
+                          ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)]'
+                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]'
+                      }`}
+                    >
+                      <div className="fw-510">{opt.label}</div>
+                      <div className="mono text-[10px] text-[var(--meta)] mt-0.5">{opt.sub}</div>
+                    </button>
+                  ))}
+                </div>
+
+                {aiProvider === 'api' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[12px]">
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-[var(--muted)]">Base URL</span>
+                      <input
+                        value={apiBaseUrl}
+                        onChange={(e) => setAiConfig({ apiBaseUrl: e.target.value })}
+                        placeholder="https://api.openai.com/v1"
+                        className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] mono text-[11px] outline-none focus:border-[var(--accent)]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-[var(--muted)]">Model</span>
+                      <input
+                        value={apiModel}
+                        onChange={(e) => setAiConfig({ apiModel: e.target.value })}
+                        placeholder="gpt-4o-mini"
+                        className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] mono text-[11px] outline-none focus:border-[var(--accent)]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-[var(--muted)]">API Key (stored locally)</span>
+                      <input
+                        type="password"
+                        value={apiKey}
+                        onChange={(e) => setAiConfig({ apiKey: e.target.value })}
+                        placeholder="sk-..."
+                        className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] mono text-[11px] outline-none focus:border-[var(--accent)]"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {aiProvider === 'ollama' && (
+                  <label className="block space-y-1 pt-1 text-[12px]">
+                    <span className="text-[11px] text-[var(--muted)]">Ollama Model Name (blank = auto-detect)</span>
+                    <input
+                      value={apiModel}
+                      onChange={(e) => setAiConfig({ apiModel: e.target.value })}
+                      placeholder={runtimeInfo?.ollamaModel || 'qwen2.5-math:1.5b'}
+                      className="w-full max-w-[280px] h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] mono text-[11.5px] outline-none focus:border-[var(--accent)]"
+                    />
+                  </label>
+                )}
               </div>
             </div>
           </div>

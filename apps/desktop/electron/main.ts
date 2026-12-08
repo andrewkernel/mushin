@@ -145,11 +145,17 @@ app.on('window-all-closed', () => {
 
 // ─── Secure Vault & Export IPC ──────────────────────────────────────────
 
+async function writeFileAtomic(filePath: string, content: string): Promise<void> {
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmpPath, content, 'utf8');
+  await fs.rename(tmpPath, filePath);
+}
+
 ipcMain.handle('vault:open-folder', async () => {
   if (!mainWindow) return null;
   const result = await dialog.showOpenDialog(mainWindow, {
     title: 'Open Obsidian Vault or Local Markdown Folder',
-    properties: ['openDirectory'],
+    properties: ['openDirectory', 'createDirectory'],
   });
   if (result.canceled || result.filePaths.length === 0) return null;
   const folderPath = result.filePaths[0];
@@ -157,23 +163,34 @@ ipcMain.handle('vault:open-folder', async () => {
   return { folderPath, name: path.basename(folderPath), files };
 });
 
+ipcMain.handle('vault:load-folder', async (_evt, folderPath: string) => {
+  if (!folderPath || !fsSync.existsSync(folderPath)) return null;
+  const stat = await fs.stat(folderPath).catch(() => null);
+  if (!stat?.isDirectory()) return null;
+  const files = await scanMarkdownFiles(folderPath);
+  return { folderPath, name: path.basename(folderPath), files };
+});
+
 async function scanMarkdownFiles(
   rootDir: string,
   relDir = '',
-  depth = 0
+  depth = 0,
+  counter = { count: 0 }
 ): Promise<Array<{ id: string; title: string; folder: string; filePath: string; content: string }>> {
-  if (depth > 3) return [];
+  if (depth > 6 || counter.count >= 2500) return [];
   const entries = await fs.readdir(path.join(rootDir, relDir), { withFileTypes: true });
   const results: Array<{ id: string; title: string; folder: string; filePath: string; content: string }> = [];
 
   for (const entry of entries) {
-    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    if (counter.count >= 2500) break;
+    if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === 'assets') continue;
     const full = path.join(rootDir, relDir, entry.name);
     if (entry.isDirectory()) {
-      const nested = await scanMarkdownFiles(rootDir, path.join(relDir, entry.name), depth + 1);
+      const nested = await scanMarkdownFiles(rootDir, path.join(relDir, entry.name), depth + 1, counter);
       results.push(...nested);
     } else if (entry.isFile() && entry.name.endsWith('.md')) {
       const content = await fs.readFile(full, 'utf8');
+      counter.count += 1;
       results.push({
         id: full,
         title: entry.name.replace(/\.md$/i, ''),
@@ -181,7 +198,6 @@ async function scanMarkdownFiles(
         filePath: full,
         content,
       });
-      if (results.length >= 80) break;
     }
   }
   return results;
@@ -189,7 +205,7 @@ async function scanMarkdownFiles(
 
 ipcMain.handle('vault:write-file', async (_evt, filePath: string, content: string) => {
   if (!filePath || !filePath.endsWith('.md')) return { ok: false };
-  await fs.writeFile(filePath, content, 'utf8');
+  await writeFileAtomic(filePath, content);
   return { ok: true };
 });
 
@@ -209,8 +225,64 @@ ipcMain.handle(
     while (fsSync.existsSync(filePath)) {
       filePath = path.join(targetDir, `${safeTitle} ${counter++}.md`);
     }
-    await fs.writeFile(filePath, content, 'utf8');
+    await writeFileAtomic(filePath, content);
     return { ok: true, filePath, title: path.basename(filePath, '.md') };
+  }
+);
+
+ipcMain.handle('vault:create-folder', async (_evt, vaultPath: string, folderName: string) => {
+  if (!vaultPath || !folderName.trim()) return { ok: false };
+  const safeFolder = folderName.replace(/[\\:*?"<>|]/g, '-').replace(/^\.+/, '').trim();
+  if (!safeFolder) return { ok: false };
+  const targetDir = path.resolve(vaultPath, safeFolder);
+  if (!targetDir.startsWith(path.resolve(vaultPath))) return { ok: false };
+  await fs.mkdir(targetDir, { recursive: true });
+  return { ok: true, folder: safeFolder };
+});
+
+ipcMain.handle(
+  'vault:move-file',
+  async (_evt, vaultPath: string, oldFilePath: string, targetFolder: string) => {
+    if (!vaultPath || !oldFilePath || !oldFilePath.endsWith('.md')) return { ok: false };
+    const rootResolved = path.resolve(vaultPath);
+    const targetDir =
+      targetFolder && targetFolder !== 'Vault Root' && targetFolder !== 'Inbox'
+        ? path.resolve(vaultPath, targetFolder)
+        : rootResolved;
+    if (!targetDir.startsWith(rootResolved)) return { ok: false };
+    await fs.mkdir(targetDir, { recursive: true });
+    const baseName = path.basename(oldFilePath);
+    const newFilePath = path.join(targetDir, baseName);
+    if (newFilePath === oldFilePath) return { ok: true, filePath: oldFilePath };
+    if (fsSync.existsSync(newFilePath)) {
+      return { ok: false, error: 'A note with that name already exists in the target folder.' };
+    }
+    await fs.rename(oldFilePath, newFilePath);
+    return { ok: true, filePath: newFilePath };
+  }
+);
+
+ipcMain.handle(
+  'vault:save-asset',
+  async (_evt, vaultPath: string | null, base64Data: string, mimeType: string) => {
+    const extMap: Record<string, string> = {
+      'image/png': '.png',
+      'image/jpeg': '.jpg',
+      'image/webp': '.webp',
+      'image/gif': '.gif',
+    };
+    const ext = extMap[mimeType] || '.png';
+    const dataUrl = `data:${mimeType};base64,${base64Data}`;
+    if (!vaultPath) {
+      return { ok: true, dataUrl, relativePath: '' };
+    }
+    const assetsDir = path.resolve(vaultPath, 'assets');
+    if (!assetsDir.startsWith(path.resolve(vaultPath))) return { ok: false };
+    await fs.mkdir(assetsDir, { recursive: true });
+    const filename = `paste-${Date.now()}${ext}`;
+    const fullPath = path.join(assetsDir, filename);
+    await fs.writeFile(fullPath, Buffer.from(base64Data, 'base64'));
+    return { ok: true, filePath: fullPath, relativePath: `assets/${filename}`, dataUrl };
   }
 );
 
@@ -281,6 +353,40 @@ ipcMain.handle('export:portable-html', async (_evt, suggestedName: string, htmlC
   return { ok: true, filePath: result.filePath };
 });
 
+ipcMain.handle('export:pdf', async (_evt, suggestedName: string) => {
+  if (!mainWindow) return { ok: false };
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Export Print-Ready PDF',
+    defaultPath: suggestedName.endsWith('.pdf') ? suggestedName : `${suggestedName}.pdf`,
+    filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+  });
+  if (result.canceled || !result.filePath) return { ok: false };
+  const pdfBuffer = await mainWindow.webContents.printToPDF({
+    printBackground: true,
+    pageSize: 'Letter',
+    margins: { top: 0.5, bottom: 0.5, left: 0.55, right: 0.55 },
+  });
+  await fs.writeFile(result.filePath, pdfBuffer);
+  shell.showItemInFolder(result.filePath);
+  return { ok: true, filePath: result.filePath };
+});
+
+ipcMain.handle(
+  'export:text-file',
+  async (_evt, suggestedName: string, content: string, filterName: string, extension: string) => {
+    if (!mainWindow) return { ok: false };
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: `Export ${filterName}`,
+      defaultPath: suggestedName,
+      filters: [{ name: filterName, extensions: [extension] }],
+    });
+    if (result.canceled || !result.filePath) return { ok: false };
+    await fs.writeFile(result.filePath, content, 'utf8');
+    shell.showItemInFolder(result.filePath);
+    return { ok: true, filePath: result.filePath };
+  }
+);
+
 ipcMain.handle('app:open-external', async (_evt, url: string) => {
   if (url.startsWith('https://')) {
     await shell.openExternal(url);
@@ -313,25 +419,106 @@ ipcMain.handle(
   'codex:ask',
   async (
     _evt,
-    payload: { prompt: string; noteTitle: string; noteContent: string; model: string; effort: string }
+    payload: {
+      prompt: string;
+      noteTitle: string;
+      noteContent: string;
+      model: string;
+      effort: string;
+      provider?: 'codex' | 'ollama' | 'api';
+      apiBaseUrl?: string;
+      apiKey?: string;
+      apiModel?: string;
+    }
   ) => {
+    const startedAt = Date.now();
+    const fullPrompt = [
+      `You are an AI study assistant operating inside Mushin, a local-first STEM knowledge workspace.`,
+      `Keep your response concise, accurate, and grounded in the supplied note(s) below. Use clean Markdown and LaTeX ($...$ or $$...$$) where helpful.`,
+      ``,
+      `Source Title: ${payload.noteTitle}`,
+      `---`,
+      payload.noteContent.slice(0, 12000),
+      `---`,
+      `User Request: ${payload.prompt}`,
+    ].join('\n');
+
+    // 1. OpenAI-compatible API key route (OpenAI / OpenRouter / Gemini / Anthropic proxy)
+    if (payload.provider === 'api' && payload.apiKey?.trim()) {
+      const baseUrl = (payload.apiBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+      if (!baseUrl.startsWith('https://') && !baseUrl.startsWith('http://127.0.0.1') && !baseUrl.startsWith('http://localhost')) {
+        return { ok: false, error: 'API Base URL must use https:// or localhost.' };
+      }
+      try {
+        const res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${payload.apiKey.trim()}`,
+          },
+          body: JSON.stringify({
+            model: payload.apiModel?.trim() || 'gpt-4o-mini',
+            messages: [
+              { role: 'system', content: 'You are a rigorous STEM research and study assistant.' },
+              { role: 'user', content: fullPrompt },
+            ],
+            temperature: 0.3,
+          }),
+        });
+        if (!res.ok) {
+          const errText = await res.text().catch(() => res.statusText);
+          return { ok: false, error: `API error (${res.status}): ${errText.slice(0, 200)}` };
+        }
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const text = data.choices?.[0]?.message?.content?.trim();
+        if (text) return { ok: true, text, elapsedMs: Date.now() - startedAt };
+        return { ok: false, error: 'Empty response from API provider.' };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'API request failed.' };
+      }
+    }
+
+    // 2. Local Ollama route (100% offline)
+    if (payload.provider === 'ollama') {
+      try {
+        const tagsRes = await fetch('http://127.0.0.1:11434/api/tags');
+        if (!tagsRes.ok) {
+          return { ok: false, error: 'Ollama is not running on http://127.0.0.1:11434.' };
+        }
+        const tags = (await tagsRes.json()) as { models?: Array<{ name?: string }> };
+        const modelName = payload.apiModel?.trim() || tags.models?.[0]?.name || 'qwen2.5-math:1.5b';
+        const genRes = await fetch('http://127.0.0.1:11434/api/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: modelName,
+            prompt: fullPrompt,
+            stream: false,
+            keep_alive: '30m',
+          }),
+        });
+        if (!genRes.ok) {
+          return { ok: false, error: `Ollama error (${genRes.status})` };
+        }
+        const data = (await genRes.json()) as { response?: string };
+        if (data.response?.trim()) {
+          return { ok: true, text: data.response.trim(), elapsedMs: Date.now() - startedAt };
+        }
+        return { ok: false, error: 'Empty response from Ollama.' };
+      } catch {
+        return { ok: false, error: 'Unable to connect to local Ollama at 127.0.0.1:11434.' };
+      }
+    }
+
+    // 3. Default: Official Local Codex CLI
     const bin = resolveCodexBinary();
     if (!bin) {
       return { ok: false, error: 'Codex CLI not found on this machine.' };
     }
 
     const tmpFile = path.join(os.tmpdir(), `mushin-codex-${Date.now()}.txt`);
-    const fullPrompt = [
-      `You are Codex operating inside Mushin, a local-first STEM knowledge workspace.`,
-      `Keep your response concise, accurate, and grounded in the active note below. Use clean Markdown and LaTeX ($...$ or $$...$$) where helpful.`,
-      ``,
-      `Active Note Title: ${payload.noteTitle}`,
-      `---`,
-      payload.noteContent.slice(0, 6000),
-      `---`,
-      `User Request: ${payload.prompt}`,
-    ].join('\n');
-
     const args = [
       'exec',
       '--skip-git-repo-check',
@@ -346,8 +533,6 @@ ipcMain.handle(
       tmpFile,
       fullPrompt,
     ];
-
-    const startedAt = Date.now();
 
     return new Promise((resolve) => {
       const child = spawn(bin, args, {

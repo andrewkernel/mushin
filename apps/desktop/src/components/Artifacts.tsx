@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { compileMathFn } from '../lib/mathEval';
 import { parseDiagramDsl } from '../lib/diagramParser';
+import { DEFAULT_COMPUTE_SCRIPT, evaluateComputeCell } from '../lib/computeCell';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -650,6 +651,226 @@ export const DiagramArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
             className="w-full p-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] mono text-[12px] text-[var(--fg)] outline-none resize-y select-text"
           />
         )}
+      </div>
+    </div>
+  );
+};
+
+
+export const ComputeCellArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [script, setScript] = useState(DEFAULT_COMPUTE_SCRIPT);
+  const result = useMemo(() => evaluateComputeCell(script), [script]);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">STEM Compute Cell</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Offline Live Eval
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setScript(DEFAULT_COMPUTE_SCRIPT)}
+            className="btn-quiet px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+          >
+            Reset
+          </button>
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+        <textarea
+          value={script}
+          onChange={(e) => setScript(e.target.value)}
+          rows={7}
+          spellCheck={false}
+          className="w-full p-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] mono text-[12px] leading-[1.6] text-[var(--fg)] outline-none focus:border-[var(--accent)] resize-y select-text"
+        />
+        <div className="rounded-[7px] border border-[var(--border-soft)] bg-[var(--bg)] p-2.5 space-y-1.5 overflow-auto max-h-[210px]">
+          <div className="text-[10px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+            Live Output
+          </div>
+          {result.lines.filter((l) => !l.isComment).map((line) => (
+            <div
+              key={line.lineNumber}
+              className="flex items-center justify-between gap-2 mono text-[11.5px] py-0.5 border-b border-[var(--border-soft)] last:border-b-0"
+            >
+              <span className="text-[var(--muted)] truncate">
+                {line.variable || `L${line.lineNumber}`}
+              </span>
+              {line.error ? (
+                <span className="text-red-400 text-[10.5px] truncate" title={line.error}>
+                  {line.error}
+                </span>
+              ) : (
+                <span className="text-[var(--accent)] fw-510 shrink-0">{line.formatted}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+type FourierWaveKind = 'square' | 'sawtooth' | 'triangle';
+
+export const FourierArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [wave, setWave] = useState<FourierWaveKind>('square');
+  const [harmonics, setHarmonics] = useState(5);
+  const [freq, setFreq] = useState(1);
+
+  const { targetPath, approxPath, rmsError, equationSummary } = useMemo(() => {
+    const w = 520;
+    const h = 176;
+    const padX = 24;
+    const midY = h / 2;
+    const ampY = 56;
+    const steps = 160;
+    const tPts: string[] = [];
+    const aPts: string[] = [];
+    let sqErr = 0;
+
+    for (let i = 0; i <= steps; i++) {
+      const xNorm = (i / steps) * 2 * Math.PI * freq;
+      const sx = padX + (i / steps) * (w - padX * 2);
+
+      // Ideal target waveform
+      const phase = ((xNorm % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      const ideal =
+        wave === 'square'
+          ? phase < Math.PI
+            ? 1
+            : -1
+          : wave === 'sawtooth'
+            ? 1 - phase / Math.PI
+            : phase < Math.PI
+              ? -1 + (2 * phase) / Math.PI
+              : 3 - (2 * phase) / Math.PI;
+
+      // Partial Fourier sum up to N harmonics
+      let sum = 0;
+      for (let k = 1; k <= harmonics; k++) {
+        if (wave === 'square') {
+          const n = 2 * k - 1;
+          sum += (4 / (Math.PI * n)) * Math.sin(n * xNorm);
+        } else if (wave === 'sawtooth') {
+          sum += (2 / (Math.PI * k)) * Math.sin(k * xNorm);
+        } else {
+          const n = 2 * k - 1;
+          const sign = k % 2 === 1 ? -1 : 1;
+          sum += (sign * 8 * Math.cos(n * xNorm)) / (Math.PI * Math.PI * n * n);
+        }
+      }
+
+      sqErr += (ideal - sum) * (ideal - sum);
+      tPts.push(`${sx.toFixed(1)},${(midY - ideal * ampY).toFixed(1)}`);
+      aPts.push(`${sx.toFixed(1)},${(midY - sum * ampY).toFixed(1)}`);
+    }
+
+    const eq =
+      wave === 'square'
+        ? `f_${harmonics}(x) = (4/π) Σ_{k=1..${harmonics}} sin((2k-1)·${freq}x)/(2k-1)`
+        : wave === 'sawtooth'
+          ? `f_${harmonics}(x) = (2/π) Σ_{k=1..${harmonics}} sin(k·${freq}x)/k`
+          : `f_${harmonics}(x) = -(8/π²) Σ_{k=1..${harmonics}} (-1)^{k-1} cos((2k-1)·${freq}x)/(2k-1)²`;
+
+    return {
+      targetPath: `M ${tPts.join(' L ')}`,
+      approxPath: `M ${aPts.join(' L ')}`,
+      rmsError: Math.sqrt(sqErr / (steps + 1)),
+      equationSummary: eq,
+    };
+  }, [wave, harmonics, freq]);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">Fourier Series Synthesizer</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {(['square', 'sawtooth', 'triangle'] as FourierWaveKind[]).map((kind) => (
+            <button
+              key={kind}
+              onClick={() => setWave(kind)}
+              className={`btn-quiet px-2 py-0.5 rounded text-[11px] border capitalize ${
+                wave === kind
+                  ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                  : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]'
+              }`}
+            >
+              {kind}
+            </button>
+          ))}
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-3 space-y-3">
+        <svg viewBox="0 0 520 176" className="w-full h-[176px] rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1="24" y1="88" x2="496" y2="88" stroke="var(--border)" strokeDasharray="3 4" />
+          <path d={targetPath} fill="none" stroke="var(--border)" strokeWidth="1.5" strokeDasharray="4 4" />
+          <path d={approxPath} fill="none" stroke="var(--accent)" strokeWidth="2.2" />
+        </svg>
+
+        <div className="grid grid-cols-2 gap-3 text-[11.5px]">
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Harmonics (N)</span>
+              <span className="mono text-[var(--fg)]">{harmonics}</span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={15}
+              value={harmonics}
+              onChange={(e) => setHarmonics(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Frequency (ω)</span>
+              <span className="mono text-[var(--fg)]">{freq}×</span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={4}
+              value={freq}
+              onChange={(e) => setFreq(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-soft)] mono text-[10.5px] text-[var(--muted)]">
+          <span className="truncate">{equationSummary}</span>
+          <span className="shrink-0 text-[var(--fg)]">RMS Error: {rmsError.toFixed(3)}</span>
+        </div>
       </div>
     </div>
   );

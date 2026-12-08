@@ -5,6 +5,7 @@ import { getCodexBridge, usePracticeStore } from './practiceStore';
 import {
   buildFallbackReportMarkdown,
   buildStudioReportPrompt,
+  combineNotesForStudio,
   normalizeCustomPrompt,
   REPORT_PROMPTS,
   type StudioReportKind,
@@ -19,6 +20,7 @@ export interface StudioJob {
   title: string;
   sourceNoteId: string;
   sourceNoteTitle: string;
+  sourceCount?: number;
   customPrompt?: string;
   status: StudioJobStatus;
   createdAt: number;
@@ -61,17 +63,19 @@ interface StudioState {
   setJobsPopoverOpen: (open: boolean) => void;
   setCodexStreamingInBackground: (running: boolean) => void;
   startBackgroundReport: (
-    note: NoteItem,
+    noteOrNotes: NoteItem | NoteItem[],
     kind: StudioReportKind,
     model: string,
     effort: ReasoningEffort,
-    customPrompt?: string
+    customPrompt?: string,
+    scopeLabel?: string
   ) => Promise<void>;
   startBackgroundQuiz: (
-    note: NoteItem,
+    noteOrNotes: NoteItem | NoteItem[],
     model: string,
     effort: ReasoningEffort,
-    customPrompt?: string
+    customPrompt?: string,
+    scopeLabel?: string
   ) => Promise<void>;
   openJobResult: (jobId: string) => void;
   removeJob: (jobId: string) => void;
@@ -85,16 +89,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setJobsPopoverOpen: (open) => set({ jobsPopoverOpen: open }),
   setCodexStreamingInBackground: (codexStreamingInBackground) => set({ codexStreamingInBackground }),
 
-  startBackgroundReport: async (note, kind, model, effort, customPrompt) => {
+  startBackgroundReport: async (noteOrNotes, kind, model, effort, customPrompt, scopeLabel) => {
+    const sourceNotes = Array.isArray(noteOrNotes) ? noteOrNotes : [noteOrNotes];
+    if (sourceNotes.length === 0) return;
+    const primaryNote = sourceNotes[0];
+    const combined = combineNotesForStudio(sourceNotes, scopeLabel);
     const cfg = REPORT_PROMPTS[kind];
     const focus = normalizeCustomPrompt(customPrompt);
     const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const job: StudioJob = {
       id: jobId,
       kind,
-      title: `${cfg.label}: ${note.title}`,
-      sourceNoteId: note.id,
-      sourceNoteTitle: note.title,
+      title: `${cfg.label}: ${combined.title}`,
+      sourceNoteId: primaryNote.id,
+      sourceNoteTitle: combined.title,
+      sourceCount: combined.sourceCount,
       customPrompt: focus,
       status: 'running',
       createdAt: Date.now(),
@@ -106,26 +115,32 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return { jobs: next };
     });
 
+    const sourceTag = combined.sourceCount > 1 ? ` (${combined.sourceCount} notes)` : '';
     useWorkspaceStore
       .getState()
       .showToast(
         focus
-          ? `Started custom ${cfg.label} in background — keep working!`
-          : `Started ${cfg.label} in background — keep working!`
+          ? `Started custom ${cfg.label}${sourceTag} in background — keep working!`
+          : `Started ${cfg.label}${sourceTag} in background — keep working!`
       );
 
     const startedAt = Date.now();
     try {
+      const ws = useWorkspaceStore.getState();
       const bridge = getCodexBridge();
       let generatedMarkdown = '';
 
       if (bridge?.codexAsk) {
         const res = await bridge.codexAsk({
           prompt: buildStudioReportPrompt(kind, focus),
-          noteTitle: note.title,
-          noteContent: note.content,
+          noteTitle: combined.title,
+          noteContent: combined.content,
           model,
           effort: effort === 'auto' ? 'medium' : effort,
+          provider: ws.aiProvider,
+          apiBaseUrl: ws.apiBaseUrl,
+          apiKey: ws.apiKey,
+          apiModel: ws.apiModel,
         });
         if (res.ok && res.text) {
           generatedMarkdown = res.text;
@@ -133,18 +148,32 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
 
       if (!generatedMarkdown) {
-        generatedMarkdown = buildFallbackReportMarkdown(note, kind, focus);
+        generatedMarkdown = buildFallbackReportMarkdown(combined, kind, focus);
       }
 
       const elapsedMs = Date.now() - startedAt;
-      const reportNoteId = `report-${Date.now()}`;
+      const reportTitle = `${cfg.label} — ${combined.title}`;
+      let savedFilePath: string | undefined;
+
+      // Persist report directly to <vaultPath>/Reports/*.md when a local vault is open
+      if (ws.vaultPath && window.mushin?.createNoteFile) {
+        const diskRes = await window.mushin
+          .createNoteFile(ws.vaultPath, 'Reports', reportTitle, generatedMarkdown)
+          .catch(() => null);
+        if (diskRes?.ok && diskRes.filePath) {
+          savedFilePath = diskRes.filePath;
+        }
+      }
+
+      const reportNoteId = savedFilePath || `report-${Date.now()}`;
       const reportNote: NoteItem = {
         id: reportNoteId,
-        title: `${cfg.label} — ${note.title}`,
+        title: reportTitle,
         folder: 'Reports',
+        filePath: savedFilePath,
         updatedAt: 'Just now',
         content: generatedMarkdown,
-        backlinks: [note.title],
+        backlinks: sourceNotes.map((n) => n.title),
       };
 
       useWorkspaceStore.setState((s) => ({
@@ -167,7 +196,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         return { jobs: next };
       });
 
-      useWorkspaceStore.getState().showToast(`✓ ${cfg.label} ready — open from Studio bar`);
+      useWorkspaceStore
+        .getState()
+        .showToast(
+          savedFilePath
+            ? `✓ ${cfg.label} saved to Reports/ — open from Studio bar`
+            : `✓ ${cfg.label} ready — open from Studio bar`
+        );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Report generation failed';
       set((s) => {
@@ -180,15 +215,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  startBackgroundQuiz: async (note, model, effort, customPrompt) => {
+  startBackgroundQuiz: async (noteOrNotes, model, effort, customPrompt, scopeLabel) => {
+    const sourceNotes = Array.isArray(noteOrNotes) ? noteOrNotes : [noteOrNotes];
+    if (sourceNotes.length === 0) return;
+    const primaryNote = sourceNotes[0];
+    const combined = combineNotesForStudio(sourceNotes, scopeLabel);
     const focus = normalizeCustomPrompt(customPrompt);
     const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const job: StudioJob = {
       id: jobId,
       kind: 'quiz',
-      title: `Quiz: ${note.title}`,
-      sourceNoteId: note.id,
-      sourceNoteTitle: note.title,
+      title: `Quiz: ${combined.title}`,
+      sourceNoteId: primaryNote.id,
+      sourceNoteTitle: combined.title,
+      sourceCount: combined.sourceCount,
       customPrompt: focus,
       status: 'running',
       createdAt: Date.now(),
@@ -204,13 +244,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       .getState()
       .showToast(
         focus
-          ? `Generating custom Quiz for "${note.title}" in background…`
-          : `Generating Quiz for "${note.title}" in background…`
+          ? `Generating custom Quiz for "${combined.title}" in background…`
+          : `Generating Quiz for "${combined.title}" in background…`
       );
     const startedAt = Date.now();
 
     try {
-      await usePracticeStore.getState().generateForNote(note, model, effort, 4, focus);
+      const syntheticNote: NoteItem = {
+        ...primaryNote,
+        title: combined.title,
+        content: combined.content,
+      };
+      await usePracticeStore.getState().generateForNote(syntheticNote, model, effort, 4, focus);
       const elapsedMs = Date.now() - startedAt;
 
       set((s) => {
@@ -222,7 +267,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         saveJobs(next);
         return { jobs: next };
       });
-      useWorkspaceStore.getState().showToast(`✓ Quiz ready for "${note.title}" — open from Studio bar`);
+      useWorkspaceStore.getState().showToast(`✓ Quiz ready for "${combined.title}" — open from Studio bar`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Quiz generation failed';
       set((s) => {

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
   HelpCircle,
   Loader2,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { buildAnkiTsv } from '../lib/exportLatex';
 import {
   buildClientFallbackPracticeQuestions,
   usePracticeStore,
@@ -223,6 +225,35 @@ export const PracticeView: React.FC = () => {
                   ? `Codex · ${storedEntry.modelUsed || codexModel}`
                   : 'Grounded Local'}
               </span>
+            )}
+            {studyTab === 'flashcards' && flashcards.length > 0 && (
+              <button
+                onClick={async () => {
+                  const tsv = buildAnkiTsv(flashcards);
+                  if (window.mushin?.exportTextFile) {
+                    const res = await window.mushin.exportTextFile(
+                      'mushin-flashcards.tsv',
+                      tsv,
+                      'Anki Flashcards (TSV)',
+                      'tsv'
+                    );
+                    if (res.ok) showToast(`Exported ${flashcards.length} flashcards for Anki`);
+                  } else {
+                    const blob = new Blob([tsv], { type: 'text/tab-separated-values' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'mushin-flashcards.tsv';
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    showToast(`Downloaded ${flashcards.length} flashcards for Anki`);
+                  }
+                }}
+                className="btn-quiet h-8 px-3 rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[12px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center gap-1.5 fw-510"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Anki</span>
+              </button>
             )}
             <button
               onClick={handleRegenerate}
