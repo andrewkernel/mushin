@@ -483,7 +483,13 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
       {viewMode === 'rich' ? (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           <div className="flex-1 min-h-0 overflow-y-auto px-8 sm:px-14 py-9 select-text">
-            <div className="max-w-[700px] mx-auto">
+            <div
+              className="mx-auto"
+              style={{
+                maxWidth: 'var(--editor-max-width, 720px)',
+                fontSize: 'var(--editor-font-size, 15px)',
+              }}
+            >
               <WysiwygEditor
                 noteId={note.id}
                 content={note.content}
@@ -531,7 +537,10 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
               <span className="mono text-[var(--muted)]">lim(x-&gt;0) sin(x)/x</span> ·{' '}
               <span className="kbd">⌘M</span> AI Interpret · Click any equation to edit
             </div>
-            <span className="mono shrink-0 ml-4">{note.updatedAt}</span>
+            <span className="mono shrink-0 ml-4">
+              {note.content.trim().split(/\s+/).filter(Boolean).length} words ·{' '}
+              {(note.content.match(/\$\$[\s\S]+?\$\$|\$[^$\n]+\$/g) || []).length} eqs · {note.updatedAt}
+            </span>
           </div>
         </div>
       ) : (

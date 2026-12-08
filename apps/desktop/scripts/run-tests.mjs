@@ -25,6 +25,7 @@ const vaultGraph = await loadTsModule('src/lib/vaultGraph.ts');
 const sampleVault = await loadTsModule('src/data/sampleVault.ts');
 const themes = await loadTsModule('src/lib/themes.ts');
 const exportHtml = await loadTsModule('src/lib/exportHtml.ts');
+const themeCustomizer = await loadTsModule('src/lib/themeCustomizer.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -77,7 +78,7 @@ test('vaultGraph: builds live graph and ranks BM25 search hits', () => {
   assert.equal(hits[0].noteId, 'svd');
 });
 
-test('exportHtml: generates valid zero-CDN offline interactive HTML', () => {
+test('exportHtml: generates valid zero-CDN offline interactive HTML (including /plot)', () => {
   const theme = themes.THEMES[0];
   for (const note of sampleVault.SAMPLE_NOTES) {
     const html = exportHtml.buildPortableHtml(note, theme);
@@ -85,4 +86,38 @@ test('exportHtml: generates valid zero-CDN offline interactive HTML', () => {
     assert.ok(!/<script[^>]+src=["']https?:/i.test(html), 'Exported HTML must not reference external script CDNs');
     assert.ok(html.includes('Mushin'));
   }
+
+  const plotNote = {
+    id: 'plot-test',
+    title: 'Harmonic Analysis',
+    folder: 'Math',
+    updatedAt: 'Now',
+    content: '# Harmonic Analysis\n\n:::artifact plot\n\nInspect damped waves.',
+    backlinks: ['Fourier Transform'],
+  };
+  const plotHtml = exportHtml.buildPortableHtml(plotNote, theme);
+  assert.ok(plotHtml.includes('mushin-plot-sim'), 'Expected interactive Function Plotter markup');
+  const scriptMatch = plotHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'Expected inline script block');
+  new Function(scriptMatch[1]);
+});
+
+test('themeCustomizer: strips external CSS imports/URLs and round-trips portable theme JSON', () => {
+  const dirty = `@import url("https://evil.example/a.css"); body { background: url(https://tracker.example/px.png); color: red; }`;
+  const { css, blockedCount } = themeCustomizer.sanitizeCustomCss(dirty);
+  assert.equal(blockedCount, 2);
+  assert.ok(!css.includes('https://'));
+  assert.ok(css.includes('color: red'));
+
+  const json = themeCustomizer.serializeThemePackage('My Custom', 'linear', true, {
+    accentOverride: '#38bdf8',
+    editorFontSize: 16,
+    editorMaxWidth: 720,
+    customCss: 'h1 { letter-spacing: -0.02em; }',
+  });
+  const parsed = themeCustomizer.parseThemePackage(json);
+  assert.ok(parsed.pkg);
+  assert.equal(parsed.pkg.baseThemeId, 'linear');
+  assert.equal(parsed.pkg.customizations.accentOverride, '#38bdf8');
+  assert.equal(parsed.pkg.customizations.editorFontSize, 16);
 });

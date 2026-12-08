@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Cpu, Palette, RefreshCw, ShieldCheck, Zap } from 'lucide-react';
+import { Check, Cpu, Download, Palette, RefreshCw, RotateCcw, ShieldCheck, Upload, Zap } from 'lucide-react';
 import { THEMES } from '../lib/themes';
+import {
+  parseThemePackage,
+  sanitizeCustomCss,
+  serializeThemePackage,
+} from '../lib/themeCustomizer';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import type { CodexRuntimeInfo } from '../../electron/codexAgent';
 
@@ -10,13 +15,60 @@ export const SettingsView: React.FC = () => {
     setTheme,
     useSerifHeadings,
     toggleSerifHeadings,
+    accentOverride,
+    setAccentOverride,
+    editorFontSize,
+    setEditorFontSize,
+    editorMaxWidth,
+    setEditorMaxWidth,
+    customCss,
+    setCustomCss,
     codexConnected,
     codexPlan,
     setCodexModalOpen,
+    showToast,
   } = useWorkspaceStore();
 
   const [runtimeInfo, setRuntimeInfo] = useState<CodexRuntimeInfo | null>(null);
   const [refreshingRuntime, setRefreshingRuntime] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importDraft, setImportDraft] = useState('');
+  const cssCheck = sanitizeCustomCss(customCss);
+
+  const handleExportTheme = () => {
+    const activeTheme = THEMES.find((t) => t.id === themeId) || THEMES[0];
+    const json = serializeThemePackage(
+      `${activeTheme.name} Custom`,
+      themeId,
+      useSerifHeadings,
+      { accentOverride, editorFontSize, editorMaxWidth, customCss }
+    );
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mushin-theme-${themeId}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported mushin-theme-${themeId}.json`);
+  };
+
+  const handleImportTheme = () => {
+    const { pkg, error } = parseThemePackage(importDraft);
+    if (!pkg) {
+      showToast(error || 'Invalid theme package');
+      return;
+    }
+    setTheme(pkg.baseThemeId);
+    if (pkg.useSerifHeadings !== useSerifHeadings) toggleSerifHeadings();
+    setAccentOverride(pkg.customizations.accentOverride);
+    setEditorFontSize(pkg.customizations.editorFontSize);
+    setEditorMaxWidth(pkg.customizations.editorMaxWidth);
+    setCustomCss(pkg.customizations.customCss);
+    setImportOpen(false);
+    setImportDraft('');
+    showToast(`Imported theme "${pkg.name}"`);
+  };
 
   const loadRuntimeInfo = useCallback(async () => {
     if (!window.mushin?.codexRuntimeInfo) return;
@@ -109,21 +161,156 @@ export const SettingsView: React.FC = () => {
           </div>
         </section>
 
-        {/* Typography Toggle */}
+        {/* Typography, Accent, Width & Custom CSS Snippets */}
         <section className="shell-outer">
-          <div className="shell-inner p-4 flex items-center justify-between">
-            <div>
-              <div className="text-[13px] fw-510 text-[var(--fg)]">Editorial Serif Document Headings</div>
-              <div className="text-[12px] text-[var(--muted)] mt-0.5">
-                Pairs New York / Georgia headings with Inter UI controls and tabular monospace metadata.
+          <div className="shell-inner divide-y divide-[var(--border-soft)]">
+            <div className="p-4 flex items-center justify-between gap-4">
+              <div>
+                <div className="text-[13px] fw-510 text-[var(--fg)]">Editorial Serif Document Headings</div>
+                <div className="text-[12px] text-[var(--muted)] mt-0.5">
+                  Pairs New York / Georgia headings with Inter UI controls and tabular monospace metadata.
+                </div>
+              </div>
+              <button
+                onClick={toggleSerifHeadings}
+                className="btn-quiet px-3 py-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12px] fw-510 text-[var(--fg)] shrink-0"
+              >
+                {useSerifHeadings ? 'Serif Enabled' : 'Pure Sans'}
+              </button>
+            </div>
+
+            <div className="p-4 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="text-[13px] fw-510 text-[var(--fg)]">Accent Color Override</div>
+                <div className="text-[12px] text-[var(--muted)] mt-0.5">
+                  Customize the active highlight token across editor, graph, and interactive artifacts.
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {['#5e6ad2', '#F6821F', '#c084fc', '#22c55e', '#c0a47b', '#38bdf8'].map((hex) => (
+                  <button
+                    key={hex}
+                    onClick={() => setAccentOverride(hex)}
+                    title={hex}
+                    className="w-5 h-5 rounded-full border transition-transform hover:scale-110"
+                    style={{
+                      backgroundColor: hex,
+                      borderColor: accentOverride === hex ? 'var(--fg)' : 'rgba(255,255,255,0.2)',
+                    }}
+                  />
+                ))}
+                {accentOverride && (
+                  <button
+                    onClick={() => setAccentOverride(null)}
+                    title="Reset to theme default"
+                    className="btn-quiet px-2 py-1 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
+                  </button>
+                )}
               </div>
             </div>
-            <button
-              onClick={toggleSerifHeadings}
-              className="btn-quiet px-3 py-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12px] fw-510 text-[var(--fg)]"
-            >
-              {useSerifHeadings ? 'Serif Enabled' : 'Pure Sans'}
-            </button>
+
+            <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="space-y-1.5 text-[12px]">
+                <div className="flex justify-between">
+                  <span className="fw-510 text-[var(--fg)]">Editor Font Size</span>
+                  <span className="mono text-[var(--muted)]">{editorFontSize}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={13}
+                  max={19}
+                  value={editorFontSize}
+                  onChange={(e) => setEditorFontSize(Number(e.target.value))}
+                  className="w-full accent-[var(--accent)]"
+                />
+              </label>
+
+              <div className="space-y-1.5 text-[12px]">
+                <div className="fw-510 text-[var(--fg)]">Reading Column Width</div>
+                <div className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--bg)] p-0.5 text-[11.5px]">
+                  {[
+                    { label: 'Compact', val: 620 },
+                    { label: 'Standard', val: 720 },
+                    { label: 'Wide', val: 860 },
+                  ].map((opt) => (
+                    <button
+                      key={opt.val}
+                      onClick={() => setEditorMaxWidth(opt.val)}
+                      className={`px-2.5 py-1 rounded-[4px] ${
+                        editorMaxWidth === opt.val
+                          ? 'bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                          : 'text-[var(--muted)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[13px] fw-510 text-[var(--fg)]">Custom CSS Snippets (Sandboxed)</div>
+                  <div className="text-[11.5px] text-[var(--muted)]">
+                    Live-applied to your workspace. External `@import` and `url(http...)` calls are automatically blocked.
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    onClick={handleExportTheme}
+                    className="btn-quiet px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[11.5px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center gap-1"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Export JSON</span>
+                  </button>
+                  <button
+                    onClick={() => setImportOpen((o) => !o)}
+                    className="btn-quiet px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[11.5px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center gap-1"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>Import</span>
+                  </button>
+                </div>
+              </div>
+
+              <textarea
+                value={customCss}
+                onChange={(e) => setCustomCss(e.target.value)}
+                rows={4}
+                spellCheck={false}
+                placeholder="/* Example: .serif-heading { letter-spacing: -0.03em; } */"
+                className="w-full p-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] mono text-[12px] text-[var(--fg)] placeholder:text-[var(--meta)] outline-none resize-y select-text"
+              />
+              {cssCheck.blockedCount > 0 && (
+                <div className="text-[11px] text-amber-400 mono">
+                  Blocked {cssCheck.blockedCount} external CSS resource reference(s) for local-first privacy.
+                </div>
+              )}
+
+              {importOpen && (
+                <div className="pt-2 space-y-2">
+                  <textarea
+                    value={importDraft}
+                    onChange={(e) => setImportDraft(e.target.value)}
+                    rows={4}
+                    placeholder='Paste mushin-theme-v1 JSON here…'
+                    className="w-full p-2.5 rounded-[7px] border border-[var(--accent)] bg-[var(--bg)] mono text-[11.5px] text-[var(--fg)] outline-none select-text"
+                  />
+                  <button
+                    onClick={handleImportTheme}
+                    className="btn-tactile px-3 py-1.5 rounded-[6px] text-[12px] fw-510"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                  >
+                    Apply Imported Theme
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </section>
 

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { SAMPLE_NOTES, type NoteItem } from '../data/sampleVault';
 import { THEMES, applyThemeTokens, type ThemeDefinition } from '../lib/themes';
+import { applyThemeCustomizations } from '../lib/themeCustomizer';
 
 export type WorkspaceMode = 'editor' | 'graph' | 'audio' | 'practice' | 'settings';
 export type RightPanelTab = 'codex' | 'inspector';
@@ -27,6 +28,10 @@ const STORAGE_KEY = 'mushin.workspace.v1';
 interface PersistedWorkspace {
   themeId?: string;
   useSerifHeadings?: boolean;
+  accentOverride?: string | null;
+  editorFontSize?: number;
+  editorMaxWidth?: number;
+  customCss?: string;
   codexModel?: string;
   codexEffort?: ReasoningEffort;
   pinnedNoteIds?: string[];
@@ -80,6 +85,10 @@ interface WorkspaceState {
   mode: WorkspaceMode;
   themeId: string;
   useSerifHeadings: boolean;
+  accentOverride: string | null;
+  editorFontSize: number;
+  editorMaxWidth: number;
+  customCss: string;
   leftSidebarOpen: boolean;
   rightSidebarOpen: boolean;
   focusMode: boolean;
@@ -107,6 +116,10 @@ interface WorkspaceState {
   loadLocalVault: (name: string, folderPath: string, notes: NoteItem[]) => void;
   setTheme: (id: string) => void;
   toggleSerifHeadings: () => void;
+  setAccentOverride: (hex: string | null) => void;
+  setEditorFontSize: (size: number) => void;
+  setEditorMaxWidth: (width: number) => void;
+  setCustomCss: (css: string) => void;
   toggleLeftSidebar: () => void;
   toggleRightSidebar: () => void;
   toggleFocusMode: () => void;
@@ -127,12 +140,27 @@ function persistSnapshot(state: WorkspaceState) {
   savePersisted({
     themeId: state.themeId,
     useSerifHeadings: state.useSerifHeadings,
+    accentOverride: state.accentOverride,
+    editorFontSize: state.editorFontSize,
+    editorMaxWidth: state.editorMaxWidth,
+    customCss: state.customCss,
     codexModel: state.codexModel,
     codexEffort: state.codexEffort,
     pinnedNoteIds: state.pinnedNoteIds,
     notes: state.vaultPath ? undefined : state.notes,
     activeNoteId: state.vaultPath ? undefined : state.activeNoteId,
     openTabIds: state.vaultPath ? undefined : state.openTabIds,
+  });
+}
+
+function syncThemeToDom(state: WorkspaceState) {
+  const found: ThemeDefinition = THEMES.find((t) => t.id === state.themeId) || THEMES[0];
+  applyThemeTokens(found);
+  applyThemeCustomizations(found, {
+    accentOverride: state.accentOverride,
+    editorFontSize: state.editorFontSize,
+    editorMaxWidth: state.editorMaxWidth,
+    customCss: state.customCss,
   });
 }
 
@@ -146,6 +174,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   mode: 'editor',
   themeId: persisted.themeId && THEMES.some((t) => t.id === persisted.themeId) ? persisted.themeId : 'linear',
   useSerifHeadings: persisted.useSerifHeadings ?? true,
+  accentOverride: persisted.accentOverride ?? null,
+  editorFontSize: persisted.editorFontSize ?? 15,
+  editorMaxWidth: persisted.editorMaxWidth ?? 720,
+  customCss: persisted.customCss ?? '',
   leftSidebarOpen: true,
   rightSidebarOpen: false,
   focusMode: false,
@@ -314,12 +346,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
   setTheme: (id) => {
     const found: ThemeDefinition = THEMES.find((t) => t.id === id) || THEMES[0];
-    applyThemeTokens(found);
     set({ themeId: found.id });
+    syncThemeToDom(get());
     persistSnapshot(get());
   },
   toggleSerifHeadings: () => {
     set((s) => ({ useSerifHeadings: !s.useSerifHeadings }));
+    persistSnapshot(get());
+  },
+  setAccentOverride: (accentOverride) => {
+    set({ accentOverride });
+    syncThemeToDom(get());
+    persistSnapshot(get());
+  },
+  setEditorFontSize: (editorFontSize) => {
+    set({ editorFontSize });
+    syncThemeToDom(get());
+    persistSnapshot(get());
+  },
+  setEditorMaxWidth: (editorMaxWidth) => {
+    set({ editorMaxWidth });
+    syncThemeToDom(get());
+    persistSnapshot(get());
+  },
+  setCustomCss: (customCss) => {
+    set({ customCss });
+    syncThemeToDom(get());
     persistSnapshot(get());
   },
   toggleLeftSidebar: () => set((s) => ({ leftSidebarOpen: !s.leftSidebarOpen, focusMode: false })),

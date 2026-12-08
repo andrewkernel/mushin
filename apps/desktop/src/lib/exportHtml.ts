@@ -661,9 +661,68 @@ function buildMindMapMarkup(): string {
   </section>`;
 }
 
+function buildPlotArtifactMarkup(): string {
+  return `
+  <section class="shell-outer artifact-card" id="mushin-plot-sim" aria-label="Interactive Function Plotter">
+    <div class="artifact-head">
+      <div class="artifact-title-row">
+        <span class="artifact-title">Interactive Function Plotter</span>
+        <span class="artifact-badge">Interactive Artifact</span>
+      </div>
+      <div class="artifact-actions">
+        <button type="button" class="btn-chip plot-preset" data-f1="sin(2*x) * exp(-0.18 * abs(x))" data-f2="exp(-0.18 * abs(x))">Damped Wave</button>
+        <button type="button" class="btn-chip plot-preset" data-f1="0.15*x^3 - x" data-f2="0.45*x^2 - 1">Cubic &amp; Deriv</button>
+        <button type="button" class="btn-chip plot-preset" data-f1="exp(-x^2 / 2)" data-f2="-x * exp(-x^2 / 2)">Gaussian</button>
+        <button type="button" class="btn-chip plot-preset" data-f1="sin(2*x) / (2*x)" data-f2="cos(x) * 0.5">Sinc</button>
+      </div>
+    </div>
+    <div class="shell-inner artifact-body">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:12px;">
+        <label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:7px;border:1px solid var(--border);background:var(--bg);font-size:12px;">
+          <span style="width:8px;height:8px;border-radius:99px;background:var(--accent);flex-shrink:0;"></span>
+          <span class="mono" style="color:var(--muted);">f(x) =</span>
+          <input id="plot-f1" type="text" value="sin(2*x) * exp(-0.18 * abs(x))" style="flex:1;background:transparent;border:none;outline:none;color:var(--fg);font-family:ui-monospace,monospace;font-size:12px;" />
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:7px;border:1px solid var(--border);background:var(--bg);font-size:12px;">
+          <span style="width:8px;height:8px;border-radius:99px;background:var(--muted);flex-shrink:0;"></span>
+          <span class="mono" style="color:var(--muted);">g(x) =</span>
+          <input id="plot-f2" type="text" value="exp(-0.18 * abs(x))" style="flex:1;background:transparent;border:none;outline:none;color:var(--fg);font-family:ui-monospace,monospace;font-size:12px;" />
+        </label>
+      </div>
+      <div id="plot-err" class="mono" style="font-size:11px;color:#f87171;min-height:14px;margin-bottom:6px;"></div>
+      <div class="sim-canvas-wrap" style="padding:8px;">
+        <svg id="plot-svg" viewBox="0 0 520 210" style="width:100%;height:210px;display:block;cursor:crosshair;">
+          <line x1="0" y1="105" x2="520" y2="105" stroke="var(--border)" stroke-width="1" />
+          <line x1="260" y1="0" x2="260" y2="210" stroke="var(--border)" stroke-width="1" />
+          <line x1="130" y1="0" x2="130" y2="210" stroke="var(--border-soft)" stroke-width="1" />
+          <line x1="390" y1="0" x2="390" y2="210" stroke="var(--border-soft)" stroke-width="1" />
+          <line x1="0" y1="52.5" x2="520" y2="52.5" stroke="var(--border-soft)" stroke-width="1" />
+          <line x1="0" y1="157.5" x2="520" y2="157.5" stroke="var(--border-soft)" stroke-width="1" />
+          <path id="plot-path-g" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 4" stroke-linecap="round" />
+          <path id="plot-path-f" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" />
+          <line id="plot-xhair" x1="0" y1="0" x2="0" y2="210" stroke="var(--border)" stroke-dasharray="2 3" stroke-width="1" style="display:none;" />
+          <circle id="plot-dot" cx="0" cy="0" r="4" fill="var(--accent)" style="display:none;" />
+        </svg>
+        <div class="mono" style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px;">
+          <span id="plot-readout">Hover curve to inspect exact (x, f(x)) coordinates</span>
+          <span id="plot-span-label">x ∈ [-8, 8]</span>
+        </div>
+      </div>
+      <div class="slider-group" style="margin-top:12px;">
+        <div class="slider-label-row">
+          <span>Domain Span</span>
+          <span class="mono" id="plot-dom-val">±8</span>
+        </div>
+        <input id="plot-domain" type="range" min="2" max="20" step="1" value="8" />
+      </div>
+    </div>
+  </section>`;
+}
+
 function buildInlineInteractiveScript(
   hasProjectile: boolean,
   hasSvd: boolean,
+  hasPlot: boolean,
   mindMapData: { title: string; folder: string; backlinks: string[]; headings: ExtractedHeading[] }
 ): string {
   const parts: string[] = [];
@@ -1116,6 +1175,199 @@ function buildInlineInteractiveScript(
 `);
   }
 
+  if (hasPlot) {
+    parts.push(`
+  // 4. Interactive Offline Function Plotter (safe zero-eval parser)
+  (function() {
+    var f1El = document.getElementById('plot-f1');
+    var f2El = document.getElementById('plot-f2');
+    var domEl = document.getElementById('plot-domain');
+    var svgEl = document.getElementById('plot-svg');
+    if (!f1El || !domEl || !svgEl) return;
+
+    var FUNCS = {
+      sin: Math.sin, cos: Math.cos, tan: Math.tan,
+      asin: Math.asin, acos: Math.acos, atan: Math.atan,
+      sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+      exp: Math.exp, ln: Math.log, log: Math.log10,
+      sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil
+    };
+
+    function compile(expr) {
+      var s = (expr || '').trim();
+      if (!s) return { fn: null };
+      var toks = [], i = 0;
+      while (i < s.length) {
+        var ch = s[i];
+        if (/\\s/.test(ch)) { i++; continue; }
+        if (/[0-9.]/.test(ch)) {
+          var num = '';
+          while (i < s.length && /[0-9.]/.test(s[i])) num += s[i++];
+          toks.push({ t: 'n', v: Number(num) });
+        } else if (/[a-zA-Z]/.test(ch)) {
+          var id = '';
+          while (i < s.length && /[a-zA-Z0-9]/.test(s[i])) id += s[i++];
+          toks.push({ t: 'i', v: id.toLowerCase() });
+        } else if ('+-*/^()'.indexOf(ch) >= 0) {
+          toks.push({ t: ch, v: ch }); i++;
+        } else {
+          return { fn: null, err: 'Unexpected: ' + ch };
+        }
+      }
+      var out = [];
+      for (var k = 0; k < toks.length; k++) {
+        var cur = toks[k], prev = out[out.length - 1];
+        if (prev) {
+          var pVal = prev.t === 'n' || prev.t === ')' || (prev.t === 'i' && !FUNCS[prev.v]);
+          var cVal = cur.t === 'n' || cur.t === '(' || cur.t === 'i';
+          if (pVal && cVal) out.push({ t: '*', v: '*' });
+        }
+        out.push(cur);
+      }
+      function run(xVal) {
+        var p = 0;
+        function add() {
+          var l = mul();
+          while (p < out.length && (out[p].t === '+' || out[p].t === '-')) {
+            var op = out[p++].t;
+            l = op === '+' ? l + mul() : l - mul();
+          }
+          return l;
+        }
+        function mul() {
+          var l = un();
+          while (p < out.length && (out[p].t === '*' || out[p].t === '/')) {
+            var op = out[p++].t;
+            l = op === '*' ? l * un() : l / un();
+          }
+          return l;
+        }
+        function un() {
+          if (p < out.length && (out[p].t === '+' || out[p].t === '-')) {
+            var op = out[p++].t;
+            var v = un();
+            return op === '-' ? -v : v;
+          }
+          return pow();
+        }
+        function pow() {
+          var b = prim();
+          if (p < out.length && out[p].t === '^') { p++; return Math.pow(b, un()); }
+          return b;
+        }
+        function prim() {
+          var tk = out[p++];
+          if (!tk) throw new Error('Incomplete expression');
+          if (tk.t === 'n') return tk.v;
+          if (tk.t === 'i') {
+            if (tk.v === 'x') return xVal;
+            if (tk.v === 'pi') return Math.PI;
+            if (tk.v === 'e') return Math.E;
+            if (FUNCS[tk.v]) {
+              if (out[p] && out[p].t === '(') {
+                p++; var a = add();
+                if (!out[p] || out[p].t !== ')') throw new Error('Missing )');
+                p++; return FUNCS[tk.v](a);
+              }
+              return FUNCS[tk.v](un());
+            }
+            throw new Error('Unknown: ' + tk.v);
+          }
+          if (tk.t === '(') {
+            var a2 = add();
+            if (!out[p] || out[p].t !== ')') throw new Error('Missing )');
+            p++; return a2;
+          }
+          throw new Error('Syntax error');
+        }
+        var res = add();
+        if (p < out.length) throw new Error('Unexpected token');
+        return res;
+      }
+      try { run(1); return { fn: run }; } catch (e) { return { fn: null, err: e.message }; }
+    }
+
+    var fn1 = null, fn2 = null;
+    function buildPath(fn, dom, yMax) {
+      if (!fn) return '';
+      var segs = [], cur = [], steps = 220;
+      for (var i = 0; i <= steps; i++) {
+        var x = -dom + (2 * dom * i) / steps;
+        var y = fn(x);
+        if (!isFinite(y) || Math.abs(y) > yMax * 4) {
+          if (cur.length > 1) segs.push('M ' + cur.join(' L '));
+          cur = [];
+          continue;
+        }
+        var px = ((x + dom) / (2 * dom)) * 520;
+        var py = 105 - (y / yMax) * 91;
+        cur.push(px.toFixed(1) + ',' + py.toFixed(1));
+      }
+      if (cur.length > 1) segs.push('M ' + cur.join(' L '));
+      return segs.join(' ');
+    }
+
+    function updatePlot() {
+      var dom = Number(domEl.value);
+      var yMax = Math.max(1.8, dom * 0.35);
+      document.getElementById('plot-dom-val').textContent = '±' + dom;
+      document.getElementById('plot-span-label').textContent = 'x ∈ [-' + dom + ', ' + dom + ']';
+      var c1 = compile(f1El.value);
+      var c2 = f2El && f2El.value.trim() ? compile(f2El.value) : { fn: null };
+      fn1 = c1.fn; fn2 = c2.fn;
+      document.getElementById('plot-err').textContent = c1.err || c2.err || '';
+      document.getElementById('plot-path-f').setAttribute('d', buildPath(fn1, dom, yMax));
+      document.getElementById('plot-path-g').setAttribute('d', buildPath(fn2, dom, yMax));
+    }
+
+    svgEl.addEventListener('mousemove', function(e) {
+      var rect = svgEl.getBoundingClientRect();
+      var dom = Number(domEl.value);
+      var yMax = Math.max(1.8, dom * 0.35);
+      var ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
+      var x = -dom + ratio * 2 * dom;
+      var px = ratio * 520;
+      var xhair = document.getElementById('plot-xhair');
+      var dot = document.getElementById('plot-dot');
+      xhair.setAttribute('x1', px.toFixed(1));
+      xhair.setAttribute('x2', px.toFixed(1));
+      xhair.style.display = 'block';
+      var y1 = fn1 ? fn1(x) : NaN;
+      var y2 = fn2 ? fn2(x) : NaN;
+      if (isFinite(y1) && Math.abs(y1) <= yMax * 1.1) {
+        dot.setAttribute('cx', px.toFixed(1));
+        dot.setAttribute('cy', (105 - (y1 / yMax) * 91).toFixed(1));
+        dot.style.display = 'block';
+      } else {
+        dot.style.display = 'none';
+      }
+      var msg = 'x = ' + x.toFixed(2) + '  ·  f(x) = ' + (isFinite(y1) ? y1.toFixed(3) : '—');
+      if (isFinite(y2)) msg += '  ·  g(x) = ' + y2.toFixed(3);
+      document.getElementById('plot-readout').textContent = msg;
+    });
+
+    svgEl.addEventListener('mouseleave', function() {
+      document.getElementById('plot-xhair').style.display = 'none';
+      document.getElementById('plot-dot').style.display = 'none';
+      document.getElementById('plot-readout').textContent = 'Hover curve to inspect exact (x, f(x)) coordinates';
+    });
+
+    document.querySelectorAll('.plot-preset').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        f1El.value = btn.getAttribute('data-f1') || '';
+        if (f2El) f2El.value = btn.getAttribute('data-f2') || '';
+        updatePlot();
+      });
+    });
+
+    f1El.addEventListener('input', updatePlot);
+    if (f2El) f2El.addEventListener('input', updatePlot);
+    domEl.addEventListener('input', updatePlot);
+    updatePlot();
+  })();
+`);
+  }
+
   parts.push('})();');
   return parts.join('\n');
 }
@@ -1135,6 +1387,10 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     lowerContent.includes(':::artifact svd') ||
     lowerContent.includes('<!-- artifact:svd') ||
     lowerContent.includes('/svd');
+  const hasPlot =
+    lowerContent.includes(':::artifact plot') ||
+    lowerContent.includes('<!-- artifact:plot') ||
+    lowerContent.includes('/plot');
 
   const exportDate = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
@@ -1181,7 +1437,7 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     ? 'background-image: radial-gradient(circle at 18% 12%, rgba(192,132,252,0.10), transparent 42%), radial-gradient(circle at 82% 8%, rgba(99,102,241,0.08), transparent 36%);'
     : '';
 
-  const inlineJs = buildInlineInteractiveScript(hasProjectile, hasSvd, {
+  const inlineJs = buildInlineInteractiveScript(hasProjectile, hasSvd, hasPlot, {
     title: note.title,
     folder: note.folder,
     backlinks: allBacklinks,
@@ -1800,6 +2056,7 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
 
     ${hasProjectile ? buildProjectileArtifactMarkup() : ''}
     ${hasSvd ? buildSvdArtifactMarkup() : ''}
+    ${hasPlot ? buildPlotArtifactMarkup() : ''}
 
     <footer>
       <span>Self-contained interactive HTML · Works 100% offline · Zero cloud lock-in</span>

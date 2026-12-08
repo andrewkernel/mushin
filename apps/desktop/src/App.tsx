@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   FilePlus,
@@ -20,17 +20,19 @@ import {
   X,
 } from 'lucide-react';
 import { applyThemeTokens, THEMES } from './lib/themes';
+import { applyThemeCustomizations } from './lib/themeCustomizer';
 import { buildPortableHtml } from './lib/exportHtml';
 import { searchVaultNotes, type VaultSearchHit } from './lib/vaultGraph';
 import { useWorkspaceStore, type WorkspaceMode } from './store/useWorkspaceStore';
 import { MushinLogo } from './components/MushinLogo';
 import { EditorView } from './components/EditorView';
-import { GraphView } from './components/GraphView';
-import { AudioView } from './components/AudioView';
-import { PracticeView } from './components/PracticeView';
-import { SettingsView } from './components/SettingsView';
-import { RightSidebar } from './components/RightSidebar';
 import { Overlays } from './components/Overlays';
+
+const GraphView = lazy(() => import('./components/GraphView').then((m) => ({ default: m.GraphView })));
+const AudioView = lazy(() => import('./components/AudioView').then((m) => ({ default: m.AudioView })));
+const PracticeView = lazy(() => import('./components/PracticeView').then((m) => ({ default: m.PracticeView })));
+const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
+const RightSidebar = lazy(() => import('./components/RightSidebar').then((m) => ({ default: m.RightSidebar })));
 
 interface PaletteEntry {
   id: string;
@@ -61,6 +63,10 @@ export const App: React.FC = () => {
     setMode,
     themeId,
     setTheme,
+    accentOverride,
+    editorFontSize,
+    editorMaxWidth,
+    customCss,
     leftSidebarOpen,
     toggleLeftSidebar,
     rightSidebarOpen,
@@ -89,7 +95,13 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     applyThemeTokens(activeTheme);
-  }, [activeTheme]);
+    applyThemeCustomizations(activeTheme, {
+      accentOverride,
+      editorFontSize,
+      editorMaxWidth,
+      customCss,
+    });
+  }, [activeTheme, accentOverride, editorFontSize, editorMaxWidth, customCss]);
 
   // Detect real local Codex CLI + auth on startup
   useEffect(() => {
@@ -755,14 +767,20 @@ export const App: React.FC = () => {
         {/* Workspace Stage + Optional Right Drawer */}
         <div className="flex-1 min-h-0 flex overflow-hidden">
           <main className="flex-1 min-w-0 h-full overflow-hidden">
-            {mode === 'editor' && <EditorView onExportHtml={handleExportHtml} />}
-            {mode === 'graph' && <GraphView />}
-            {mode === 'audio' && <AudioView />}
-            {mode === 'practice' && <PracticeView />}
-            {mode === 'settings' && <SettingsView />}
+            <Suspense fallback={<div className="h-full w-full bg-[var(--bg)]" />}>
+              {mode === 'editor' && <EditorView onExportHtml={handleExportHtml} />}
+              {mode === 'graph' && <GraphView />}
+              {mode === 'audio' && <AudioView />}
+              {mode === 'practice' && <PracticeView />}
+              {mode === 'settings' && <SettingsView />}
+            </Suspense>
           </main>
 
-          {rightSidebarOpen && <RightSidebar />}
+          {rightSidebarOpen && (
+            <Suspense fallback={<div className="w-[340px] shrink-0 border-l border-[var(--border)] bg-[var(--rail)]" />}>
+              <RightSidebar />
+            </Suspense>
+          )}
         </div>
       </div>
 
