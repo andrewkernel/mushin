@@ -1,0 +1,117 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional release tag label for dry-run builds'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            os: macos-latest
+          - platform: linux
+            os: ubuntu-latest
+          - platform: windows
+            os: windows-latest
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Mushin desktop bundle
+        run: pnpm build
+
+      - name: Package release archive (macOS & Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p release/stage
+          cp -R apps/desktop/dist release/stage/dist
+          cp -R apps/desktop/dist-electron release/stage/dist-electron
+          cp -R apps/desktop/public release/stage/public
+          cp apps/desktop/package.json release/stage/package.json
+          cp LICENSE README.md release/stage/
+          tar -czf "release/mushin-desktop-${{ matrix.platform }}.tar.gz" -C release/stage .
+
+      - name: Package release archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release\stage | Out-Null
+          Copy-Item -Recurse apps\desktop\dist release\stage\dist
+          Copy-Item -Recurse apps\desktop\dist-electron release\stage\dist-electron
+          Copy-Item -Recurse apps\desktop\public release\stage\public
+          Copy-Item apps\desktop\package.json release\stage\package.json
+          Copy-Item LICENSE, README.md release\stage\
+          Compress-Archive -Path release\stage\* -DestinationPath "release\mushin-desktop-${{ matrix.platform }}.zip" -Force
+
+      - name: Upload platform bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: mushin-desktop-${{ matrix.platform }}
+          path: |
+            release/mushin-desktop-*.tar.gz
+            release/mushin-desktop-*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all platform bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd release-artifacts
+          sha256sum mushin-desktop-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" release-artifacts/* \
+            --title "Mushin $TAG" \
+            --generate-notes

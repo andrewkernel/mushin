@@ -1,0 +1,126 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import type {
+  RebuildIndexInput,
+  RebuildIndexResult,
+  SearchIndexInput,
+  SearchIndexResult,
+} from './vaultIndex';
+import type {
+  CodexGeneratePracticePayload,
+  CodexGeneratePracticeResult,
+  CodexInterpretMathPayload,
+  CodexInterpretMathResult,
+  CodexProposeEditPayload,
+  CodexProposeEditResult,
+  CodexRuntimeInfo,
+  CodexStreamEvent,
+  CodexStreamPayload,
+  CodexStreamResult,
+} from './codexAgent';
+import type {
+  ListRecordingsResult,
+  ReadRecordingPayload,
+  ReadRecordingResult,
+  SaveRecordingPayload,
+  SaveRecordingResult,
+  TranscribePayload,
+  TranscribeResult,
+} from './audioEngine';
+
+export interface VaultNoteFile {
+  id: string;
+  title: string;
+  folder: string;
+  filePath: string;
+  content: string;
+}
+
+export interface CodexStatusResult {
+  available: boolean;
+  version: string;
+  loggedIn: boolean;
+}
+
+export interface CodexAskPayload {
+  prompt: string;
+  noteTitle: string;
+  noteContent: string;
+  model: string;
+  effort: string;
+}
+
+export interface CodexAskResult {
+  ok: boolean;
+  text?: string;
+  error?: string;
+  elapsedMs?: number;
+}
+
+export interface MushinBridge {
+  platform: NodeJS.Platform;
+  // Vault & Export
+  openVaultFolder: () => Promise<{ folderPath: string; name: string; files: VaultNoteFile[] } | null>;
+  writeNoteFile: (filePath: string, content: string) => Promise<{ ok: boolean }>;
+  exportPortableHtml: (suggestedName: string, htmlContent: string) => Promise<{ ok: boolean; filePath?: string }>;
+  openExternal: (url: string) => Promise<void>;
+  // Local Vault Indexing & Full-Text Search
+  indexRebuild: (payload: RebuildIndexInput) => Promise<RebuildIndexResult>;
+  indexSearch: (
+    payload: SearchIndexInput,
+    options?: { limit?: number; folder?: string }
+  ) => Promise<SearchIndexResult>;
+  // Codex CLI & Streaming Workspace Agent
+  codexStatus: () => Promise<CodexStatusResult>;
+  codexAsk: (payload: CodexAskPayload) => Promise<CodexAskResult>;
+  codexLogin: () => Promise<{ ok: boolean }>;
+  codexStream: (payload: CodexStreamPayload) => Promise<CodexStreamResult>;
+  codexCancel: (requestId?: string) => Promise<{ ok: boolean; cancelled: number }>;
+  onCodexStreamEvent: (listener: (event: CodexStreamEvent) => void) => () => void;
+  codexGeneratePractice: (payload: CodexGeneratePracticePayload) => Promise<CodexGeneratePracticeResult>;
+  codexProposeNoteEdit: (payload: CodexProposeEditPayload) => Promise<CodexProposeEditResult>;
+  codexInterpretMath: (payload: CodexInterpretMathPayload) => Promise<CodexInterpretMathResult>;
+  codexRuntimeInfo: () => Promise<CodexRuntimeInfo>;
+  // Local Audio Recording & Whisper Transcription
+  saveAudioRecording: (payload: SaveRecordingPayload) => Promise<SaveRecordingResult>;
+  listAudioRecordings: () => Promise<ListRecordingsResult>;
+  readAudioRecording: (payload: ReadRecordingPayload) => Promise<ReadRecordingResult>;
+  transcribeAudio: (payload: TranscribePayload) => Promise<TranscribeResult>;
+}
+
+const bridge: MushinBridge = {
+  platform: process.platform,
+  openVaultFolder: () => ipcRenderer.invoke('vault:open-folder'),
+  writeNoteFile: (filePath, content) => ipcRenderer.invoke('vault:write-file', filePath, content),
+  exportPortableHtml: (suggestedName, htmlContent) =>
+    ipcRenderer.invoke('export:portable-html', suggestedName, htmlContent),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+
+  indexRebuild: (payload) => ipcRenderer.invoke('index:rebuild', payload),
+  indexSearch: (payload, options) => ipcRenderer.invoke('index:search', payload, options),
+
+  codexStatus: () => ipcRenderer.invoke('codex:status'),
+  codexAsk: (payload) => ipcRenderer.invoke('codex:ask', payload),
+  codexLogin: () => ipcRenderer.invoke('codex:login'),
+  codexStream: (payload) => ipcRenderer.invoke('codex:stream', payload),
+  codexCancel: (requestId) => ipcRenderer.invoke('codex:cancel', requestId),
+  onCodexStreamEvent: (listener) => {
+    const handler = (_event: IpcRendererEvent, data: CodexStreamEvent) => {
+      listener(data);
+    };
+    ipcRenderer.on('codex:stream-event', handler);
+    return () => {
+      ipcRenderer.removeListener('codex:stream-event', handler);
+    };
+  },
+  codexGeneratePractice: (payload) => ipcRenderer.invoke('codex:generate-practice', payload),
+  codexProposeNoteEdit: (payload) => ipcRenderer.invoke('codex:propose-note-edit', payload),
+  codexInterpretMath: (payload) => ipcRenderer.invoke('codex:interpret-math', payload),
+  codexRuntimeInfo: () => ipcRenderer.invoke('codex:runtime-info'),
+
+  saveAudioRecording: (payload) => ipcRenderer.invoke('audio:save-recording', payload),
+  listAudioRecordings: () => ipcRenderer.invoke('audio:list-recordings'),
+  readAudioRecording: (payload) => ipcRenderer.invoke('audio:read-recording', payload),
+  transcribeAudio: (payload) => ipcRenderer.invoke('audio:transcribe', payload),
+};
+
+contextBridge.exposeInMainWorld('mushin', bridge);

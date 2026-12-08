@@ -1,0 +1,11 @@
+{
+  "name": "mushin-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "pnpm --filter @mushin/desktop dev",
+    "build": "pnpm --filter @mushin/desktop build",
+    "start": "pnpm --filter @mushin/desktop start"
+  }
+}

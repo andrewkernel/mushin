@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    name: Typecheck, Build & Verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check Tailwind v4 w-510 regression
+        run: |
+          if grep -rnE '(^|[^a-zA-Z0-9-])w-510([^a-zA-Z0-9-]|$)' apps/desktop/src; then
+            echo "::error::Found forbidden Tailwind v4 width class 'w-510' — use 'fw-510' instead."
+            exit 1
+          fi
+          echo "✓ Zero w-510 occurrences"
+
+      - name: TypeScript typecheck
+        run: pnpm --filter @mushin/desktop exec tsc --noEmit
+
+      - name: Production build (Vite + Electron main & preload)
+        run: pnpm build
+
+      - name: Verify sandbox-safe Electron preload bundle
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const code = fs.readFileSync("apps/desktop/dist-electron/preload.cjs", "utf8");
+            const reqs = [...code.matchAll(/require\((["\x27])([^"\x27]+)\1\)/g)].map(m => m[2]);
+            const disallowed = reqs.filter(r => r !== "electron");
+            if (disallowed.length > 0) {
+              console.error("Disallowed require() in sandboxed preload:", disallowed);
+              process.exit(1);
+            }
+            if (!code.includes("codexInterpretMath") || !code.includes("codexRuntimeInfo")) {
+              console.error("Missing expected preload bridge methods");
+              process.exit(1);
+            }
+            console.log("✓ Preload bundle verified sandbox-safe:", reqs);
+          '
+
+      - name: Validate offline Portable HTML exports
+        working-directory: apps/desktop
+        run: |
+          node -e '
+            const esbuild = require("esbuild");
+            const os = require("node:os");
+            const path = require("node:path");
+            const outFile = path.join(os.tmpdir(), "mushin-ci-export-check.cjs");
+
+            esbuild.buildSync({
+              stdin: {
+                contents: `
+                  import { buildPortableHtml } from "./src/lib/exportHtml.ts";
+                  import { SAMPLE_NOTES } from "./src/data/sampleVault.ts";
+                  import { THEMES } from "./src/lib/themes.ts";
+                  export { buildPortableHtml, SAMPLE_NOTES, THEMES };
+                `,
+                resolveDir: process.cwd(),
+                loader: "ts",
+              },
+              bundle: true,
+              platform: "node",
+              format: "cjs",
+              outfile: outFile,
+            });
+
+            const { buildPortableHtml, SAMPLE_NOTES, THEMES } = require(outFile);
+            let checked = 0;
+            for (const note of SAMPLE_NOTES) {
+              for (const theme of [THEMES[0], THEMES[THEMES.length - 1]]) {
+                const html = buildPortableHtml(note, theme);
+                if (!html.startsWith("<!DOCTYPE html>") || !html.includes("</html>")) {
+                  throw new Error("Invalid HTML envelope for " + note.id);
+                }
+                if (!html.includes("Built with Mushin")) {
+                  throw new Error("Missing Mushin footer for " + note.id);
+                }
+                if (/<(script|link)[^>]+(src|href)=["\x27]https?:\/\//i.test(html)) {
+                  throw new Error("External network dependency found in offline HTML for " + note.id);
+                }
+                const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+                if (scripts.length === 0) {
+                  throw new Error("Missing inline script in " + note.id);
+                }
+                scripts.forEach((m, i) => {
+                  new Function(m[1]);
+                });
+                checked++;
+              }
+            }
+            console.log("✓ Validated " + checked + " offline Portable HTML exports (HTML + inline JS syntax + zero CDN deps)");
+          '

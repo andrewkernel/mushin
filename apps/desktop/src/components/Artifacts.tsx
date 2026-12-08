@@ -1,0 +1,264 @@
+import React, { useMemo, useState } from 'react';
+import { Download } from 'lucide-react';
+
+interface ArtifactProps {
+  onExport?: () => void;
+}
+
+export const ProjectileArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [v0, setV0] = useState(24);
+  const [angle, setAngle] = useState(45);
+  const [gravity, setGravity] = useState(9.81);
+  const [showDrag, setShowDrag] = useState(true);
+
+  const { vacuumPath, dragPath, range, maxH, flightTime } = useMemo(() => {
+    const rad = (angle * Math.PI) / 180;
+    const vx0 = v0 * Math.cos(rad);
+    const vy0 = v0 * Math.sin(rad);
+    const totalT = (2 * vy0) / gravity;
+    const maxR = vx0 * totalT;
+    const peakH = (vy0 * vy0) / (2 * gravity);
+
+    const w = 520;
+    const h = 180;
+    const padX = 28;
+    const padY = 18;
+    const scaleX = (w - padX * 2) / Math.max(95, maxR * 1.05);
+    const scaleY = (h - padY * 2) / Math.max(38, peakH * 1.2);
+
+    const ptsVac: string[] = [];
+    const steps = 48;
+    for (let i = 0; i <= steps; i++) {
+      const t = (totalT * i) / steps;
+      const x = vx0 * t;
+      const y = Math.max(0, vy0 * t - 0.5 * gravity * t * t);
+      ptsVac.push(`${(padX + x * scaleX).toFixed(1)},${(h - padY - y * scaleY).toFixed(1)}`);
+    }
+
+    // Simple quadratic drag simulation
+    const ptsDrag: string[] = [];
+    let dx = 0;
+    let dy = 0;
+    let vx = vx0;
+    let vy = vy0;
+    const dt = 0.04;
+    const k = 0.014;
+    for (let i = 0; i < 160; i++) {
+      ptsDrag.push(`${(padX + dx * scaleX).toFixed(1)},${(h - padY - dy * scaleY).toFixed(1)}`);
+      const speed = Math.hypot(vx, vy);
+      vx += -k * speed * vx * dt;
+      vy += (-gravity - k * speed * vy) * dt;
+      dx += vx * dt;
+      dy += vy * dt;
+      if (dy < 0 && i > 2) break;
+    }
+
+    return {
+      vacuumPath: `M ${ptsVac.join(' L ')}`,
+      dragPath: `M ${ptsDrag.join(' L ')}`,
+      range: maxR,
+      maxH: peakH,
+      flightTime: totalT,
+    };
+  }, [v0, angle, gravity]);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">Projectile Trajectory Simulation</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowDrag((s) => !s)}
+            className="btn-quiet px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+          >
+            {showDrag ? 'Hide Drag' : 'Compare Drag'}
+          </button>
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-4 space-y-4">
+        {/* Metrics strip */}
+        <div className="grid grid-cols-3 gap-2 text-[11.5px]">
+          <div className="px-3 py-2 rounded-md border border-[var(--border-soft)] bg-[var(--bg)]">
+            <div className="text-[var(--meta)] text-[10.5px]">Range (R)</div>
+            <div className="mono text-[13px] text-[var(--fg)] mt-0.5">{range.toFixed(1)} m</div>
+          </div>
+          <div className="px-3 py-2 rounded-md border border-[var(--border-soft)] bg-[var(--bg)]">
+            <div className="text-[var(--meta)] text-[10.5px]">Max Height (H)</div>
+            <div className="mono text-[13px] text-[var(--fg)] mt-0.5">{maxH.toFixed(1)} m</div>
+          </div>
+          <div className="px-3 py-2 rounded-md border border-[var(--border-soft)] bg-[var(--bg)]">
+            <div className="text-[var(--meta)] text-[10.5px]">Flight Time (T)</div>
+            <div className="mono text-[13px] text-[var(--fg)] mt-0.5">{flightTime.toFixed(2)} s</div>
+          </div>
+        </div>
+
+        {/* SVG Trajectory Canvas */}
+        <div className="rounded-md border border-[var(--border-soft)] bg-[var(--bg)] p-2">
+          <svg viewBox="0 0 520 180" className="w-full h-44">
+            {/* Baseline & Subtle Grid */}
+            {[45, 90, 135].map((y) => (
+              <line
+                key={y}
+                x1="24"
+                y1={y}
+                x2="496"
+                y2={y}
+                stroke="var(--border-soft)"
+                strokeWidth="1"
+              />
+            ))}
+            <line x1="24" y1="162" x2="496" y2="162" stroke="var(--border)" strokeWidth="1" />
+            <line x1="28" y1="16" x2="28" y2="162" stroke="var(--border)" strokeWidth="1" />
+
+            {/* Vacuum Curve */}
+            <path d={vacuumPath} fill="none" stroke="var(--accent)" strokeWidth="2.2" strokeLinecap="round" />
+
+            {/* Air Drag Curve */}
+            {showDrag && (
+              <path
+                d={dragPath}
+                fill="none"
+                stroke="var(--muted)"
+                strokeWidth="1.6"
+                strokeDasharray="4 4"
+                strokeLinecap="round"
+              />
+            )}
+          </svg>
+        </div>
+
+        {/* Controls */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-[11.5px]">
+          <label className="space-y-1.5">
+            <div className="flex justify-between">
+              <span className="text-[var(--muted)]">Velocity v₀</span>
+              <span className="mono text-[var(--fg)]">{v0} m/s</span>
+            </div>
+            <input
+              type="range"
+              min={10}
+              max={40}
+              value={v0}
+              onChange={(e) => setV0(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <div className="flex justify-between">
+              <span className="text-[var(--muted)]">Launch Angle θ</span>
+              <span className="mono text-[var(--fg)]">{angle}°</span>
+            </div>
+            <input
+              type="range"
+              min={10}
+              max={80}
+              value={angle}
+              onChange={(e) => setAngle(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <div className="flex justify-between">
+              <span className="text-[var(--muted)]">Gravity g</span>
+              <span className="mono text-[var(--fg)]">{gravity.toFixed(2)} m/s²</span>
+            </div>
+            <input
+              type="range"
+              min={1.62}
+              max={24.79}
+              step={0.1}
+              value={gravity}
+              onChange={(e) => setGravity(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const SPECTRUM_VALUES = [94, 72, 54, 39, 26, 17, 11, 7, 4, 2];
+
+export const SvdArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [rank, setRank] = useState(4);
+  const total = SPECTRUM_VALUES.reduce((a, b) => a + b, 0);
+  const kept = SPECTRUM_VALUES.slice(0, rank).reduce((a, b) => a + b, 0);
+  const energyPct = ((kept / total) * 100).toFixed(1);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">Eckart–Young Low-Rank Spectrum</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="mono text-[11px] text-[var(--fg-2)]">
+            k = {rank} · {energyPct}% energy
+          </span>
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-4 space-y-4">
+        <div className="h-28 flex items-end gap-2 px-2 pt-2 rounded-md border border-[var(--border-soft)] bg-[var(--bg)] pb-2">
+          {SPECTRUM_VALUES.map((v, i) => {
+            const active = i < rank;
+            return (
+              <div key={i} className="flex-1 flex flex-col items-center justify-end h-full gap-1.5">
+                <div
+                  className="w-full rounded-[3px] transition-all duration-150"
+                  style={{
+                    height: `${v}%`,
+                    backgroundColor: active ? 'var(--accent)' : 'var(--border)',
+                    opacity: active ? 0.92 : 0.65,
+                  }}
+                />
+                <span className="mono text-[10px] text-[var(--meta)]">σ{i + 1}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        <label className="flex items-center gap-3 text-[11.5px]">
+          <span className="text-[var(--muted)] shrink-0">Retained Singular Values (k)</span>
+          <input
+            type="range"
+            min={1}
+            max={10}
+            value={rank}
+            onChange={(e) => setRank(Number(e.target.value))}
+            className="flex-1 accent-[var(--accent)]"
+          />
+          <span className="mono text-[var(--fg)] w-5 text-right">{rank}</span>
+        </label>
+      </div>
+    </div>
+  );
+};

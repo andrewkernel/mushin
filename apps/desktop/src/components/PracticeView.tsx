@@ -1,0 +1,461 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  HelpCircle,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  XCircle,
+} from 'lucide-react';
+import {
+  buildClientFallbackPracticeQuestions,
+  usePracticeStore,
+  type PracticeQuestionItem,
+} from '../lib/practiceStore';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { MathBlock } from './MathText';
+
+const InlineMathText: React.FC<{ text: string }> = ({ text }) => {
+  const parts = useMemo(() => text.split(/(\$[^$]+\$|\*\*[^*]+\*\*)/g), [text]);
+  return (
+    <>
+      {parts.map((part, idx) => {
+        if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
+          return <MathBlock key={idx} latex={part.slice(1, -1)} />;
+        }
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+          return (
+            <strong key={idx} className="font-semibold text-[var(--fg)]">
+              {part.slice(2, -2)}
+            </strong>
+          );
+        }
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
+      })}
+    </>
+  );
+};
+
+export const PracticeView: React.FC = () => {
+  const { notes, activeNoteId, setMode, codexModel, codexEffort, showToast } = useWorkspaceStore();
+  const { setsByNoteId, generatingNoteId, generateForNote, lastGeneratedAt } = usePracticeStore();
+
+  const activeNote = useMemo(
+    () => notes.find((n) => n.id === activeNoteId) || notes[0],
+    [notes, activeNoteId]
+  );
+
+  const storedEntry = activeNote ? setsByNoteId[activeNote.id] : undefined;
+  const isGenerating = Boolean(activeNote && generatingNoteId === activeNote.id);
+
+  const questions: PracticeQuestionItem[] = useMemo(() => {
+    if (storedEntry && storedEntry.questions.length > 0) {
+      return storedEntry.questions;
+    }
+    if (activeNote) {
+      return buildClientFallbackPracticeQuestions(activeNote);
+    }
+    return [];
+  }, [storedEntry, activeNote]);
+
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [showHint, setShowHint] = useState(false);
+  const [showSteps, setShowSteps] = useState(true);
+  const [genElapsedMs, setGenElapsedMs] = useState(0);
+
+  // Reset progress whenever active note or generated question set changes
+  useEffect(() => {
+    setIndex(0);
+    setAnswers({});
+    setShowHint(false);
+    setShowSteps(true);
+  }, [activeNote?.id, lastGeneratedAt, storedEntry?.generatedAt]);
+
+  // Live elapsed timer during Codex practice generation
+  useEffect(() => {
+    if (!isGenerating) return;
+    const started = Date.now();
+    setGenElapsedMs(0);
+    const id = window.setInterval(() => {
+      setGenElapsedMs(Date.now() - started);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [isGenerating]);
+
+  const safeIndex = Math.min(index, Math.max(0, questions.length - 1));
+  const q = questions[safeIndex];
+  const selected = answers[safeIndex] ?? null;
+  const answered = selected !== null;
+  const isCorrect = q ? selected === q.correctIndex : false;
+
+  const stats = useMemo(() => {
+    const entries = Object.entries(answers);
+    const total = entries.length;
+    const correct = entries.reduce((acc, [idxStr, choice]) => {
+      const item = questions[Number(idxStr)];
+      return acc + (item && item.correctIndex === choice ? 1 : 0);
+    }, 0);
+    return { correct, total, complete: questions.length > 0 && total === questions.length };
+  }, [answers, questions]);
+
+  const verificationSteps = useMemo(() => {
+    if (!q) return [];
+    if (q.verificationSteps && q.verificationSteps.length > 0) {
+      return q.verificationSteps;
+    }
+    return q.explanation
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }, [q]);
+
+  const choose = (optIdx: number) => {
+    if (answered) return;
+    setAnswers((prev) => ({ ...prev, [safeIndex]: optIdx }));
+  };
+
+  const goTo = (nextIdx: number) => {
+    setShowHint(false);
+    setIndex(nextIdx);
+  };
+
+  const handleRestart = () => {
+    setIndex(0);
+    setAnswers({});
+    setShowHint(false);
+  };
+
+  const handleRegenerate = async () => {
+    if (!activeNote || isGenerating) return;
+    const entry = await generateForNote(activeNote, codexModel, codexEffort, 4);
+    if (entry.source === 'codex') {
+      showToast(`Generated ${entry.questions.length} fresh Codex practice questions`);
+    } else {
+      showToast(`Refreshed ${entry.questions.length} source-grounded practice questions`);
+    }
+  };
+
+  if (!activeNote) {
+    return (
+      <div className="h-full flex items-center justify-center bg-[var(--bg)] text-[var(--muted)] text-[13px]">
+        Select a note to generate practice questions.
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-full overflow-y-auto px-6 sm:px-10 py-7 bg-[var(--bg)]">
+      <div className="max-w-[720px] mx-auto space-y-6">
+        {/* Top Action Bar: Back to Note + Regenerate with Codex */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            onClick={() => setMode('editor')}
+            className="btn-quiet h-8 px-3 rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[12.5px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center gap-1.5 fw-510"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span className="max-w-[260px] truncate">Back to {activeNote.title}</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            {storedEntry && (
+              <span className="mono text-[10.5px] px-2 py-1 rounded-[5px] border border-[var(--border-soft)] bg-[var(--surface)] text-[var(--muted)]">
+                {storedEntry.source === 'codex'
+                  ? `Codex · ${storedEntry.modelUsed || codexModel}`
+                  : 'Grounded Local'}
+              </span>
+            )}
+            <button
+              onClick={handleRegenerate}
+              disabled={isGenerating}
+              className="btn-tactile h-8 px-3 rounded-[7px] text-[12px] fw-510 flex items-center gap-1.5 disabled:opacity-55"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+            >
+              {isGenerating ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>{isGenerating ? 'Generating…' : 'Regenerate with Codex'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Title & Score Header */}
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-[22px] tracking-[-0.02em] font-semibold text-[var(--fg)]">
+              Active Practice &amp; Validation
+            </h1>
+            <p className="text-[13px] text-[var(--muted)] mt-1 truncate">
+              Grounded in <span className="text-[var(--fg-2)] fw-510">{activeNote.title}</span> (
+              {activeNote.folder})
+            </p>
+          </div>
+
+          <div className="text-right mono text-[12px] text-[var(--muted)] shrink-0">
+            <div>
+              Question {questions.length > 0 ? safeIndex + 1 : 0} / {questions.length}
+            </div>
+            {stats.total > 0 && (
+              <div className="text-[var(--fg)]">
+                Accuracy: {Math.round((stats.correct / stats.total) * 100)}% ({stats.correct}/
+                {stats.total})
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Progress Step Pills */}
+        {!isGenerating && questions.length > 0 && (
+          <div className="flex items-center gap-1.5">
+            {questions.map((item, idx) => {
+              const ans = answers[idx];
+              const isCurr = idx === safeIndex;
+              const right = ans !== undefined && ans === item.correctIndex;
+              const wrong = ans !== undefined && ans !== item.correctIndex;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => goTo(idx)}
+                  title={`Question ${idx + 1}: ${item.concept}`}
+                  className={`h-2 flex-1 rounded-full transition-all ${
+                    isCurr ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg)]' : ''
+                  }`}
+                  style={{
+                    backgroundColor: right
+                      ? '#22c55e'
+                      : wrong
+                        ? '#ef4444'
+                        : isCurr
+                          ? 'var(--accent)'
+                          : 'var(--border)',
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
+
+        {/* Live Codex Generating State */}
+        {isGenerating ? (
+          <div className="shell-outer">
+            <div className="shell-inner p-8 flex flex-col items-center justify-center text-center space-y-3">
+              <div className="w-10 h-10 rounded-full border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center">
+                <Loader2 className="w-5 h-5 animate-spin text-[var(--accent)]" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-[14.5px] fw-510 text-[var(--fg)]">
+                  Synthesizing source-grounded questions with Codex…
+                </div>
+                <div className="text-[12.5px] text-[var(--muted)]">
+                  Analyzing equations, definitions, and edge cases in{' '}
+                  <span className="text-[var(--fg-2)]">{activeNote.title}</span>
+                </div>
+              </div>
+              <div className="mono text-[11.5px] text-[var(--meta)]">
+                {codexModel} · {codexEffort} effort · {(genElapsedMs / 1000).toFixed(1)}s
+              </div>
+            </div>
+          </div>
+        ) : q ? (
+          <>
+            {/* Question Concentric Card */}
+            <div className="shell-outer">
+              <div className="flex items-center justify-between gap-2 px-3 py-2 text-[11.5px]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="fw-510 text-[var(--fg)] truncate">{q.concept}</span>
+                  {q.difficulty && (
+                    <span className="mono text-[10px] px-1.5 py-0.5 rounded-[4px] border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] shrink-0">
+                      {q.difficulty}
+                    </span>
+                  )}
+                </div>
+                <span className="mono text-[var(--muted)] truncate">Source: {q.sourceNote}</span>
+              </div>
+
+              <div className="shell-inner p-5 space-y-5">
+                <p className="text-[14.5px] leading-relaxed text-[var(--fg)] select-text">
+                  <InlineMathText text={q.prompt} />
+                </p>
+
+                {q.latex && (
+                  <div className="rounded-md border border-[var(--border-soft)] bg-[var(--bg)] px-4 py-3 text-center overflow-x-auto">
+                    <MathBlock latex={q.latex} display />
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {q.options.map((opt, idx) => {
+                    const chosen = selected === idx;
+                    const right = idx === q.correctIndex;
+                    let border = 'var(--border)';
+                    let bg = 'var(--bg)';
+                    if (answered && right) {
+                      border = '#22c55e';
+                      bg = 'rgba(34, 197, 94, 0.08)';
+                    } else if (answered && chosen && !right) {
+                      border = '#ef4444';
+                      bg = 'rgba(239, 68, 68, 0.08)';
+                    }
+                    const letter = String.fromCharCode(65 + idx);
+                    return (
+                      <button
+                        key={`${q.id}-opt-${idx}`}
+                        onClick={() => choose(idx)}
+                        disabled={answered}
+                        className="btn-quiet w-full text-left px-3.5 py-2.5 rounded-[7px] border text-[13px] flex items-center justify-between gap-3 disabled:cursor-default"
+                        style={{ borderColor: border, backgroundColor: bg }}
+                      >
+                        <span className="flex items-start gap-2.5 text-[var(--fg)] leading-relaxed">
+                          <span className="mono text-[11px] text-[var(--meta)] mt-0.5 shrink-0">
+                            {letter}.
+                          </span>
+                          <span>
+                            <InlineMathText text={opt} />
+                          </span>
+                        </span>
+                        {answered && right && (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                        )}
+                        {answered && chosen && !right && (
+                          <XCircle className="w-4 h-4 text-red-500 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {showHint && !answered && (
+                  <div className="px-3.5 py-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12.5px] leading-relaxed text-[var(--fg-2)]">
+                    <span className="fw-510 text-[var(--fg)]">Hint: </span>
+                    <InlineMathText text={q.hint} />
+                  </div>
+                )}
+
+                {answered && (
+                  <div className="space-y-3">
+                    <div className="px-3.5 py-3 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12.5px] leading-relaxed text-[var(--fg-2)]">
+                      <span
+                        className={`fw-510 ${isCorrect ? 'text-emerald-400' : 'text-[var(--fg)]'}`}
+                      >
+                        {isCorrect ? 'Verified correct — ' : 'Review — '}
+                      </span>
+                      <InlineMathText text={q.explanation} />
+                    </div>
+
+                    {/* Step-by-Step Verification */}
+                    {verificationSteps.length > 0 && (
+                      <div className="rounded-[7px] border border-[var(--border-soft)] bg-[var(--bg)] overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setShowSteps((s) => !s)}
+                          className="w-full px-3.5 py-2 flex items-center justify-between text-[11.5px] fw-510 text-[var(--fg-2)] hover:text-[var(--fg)]"
+                        >
+                          <span>Step-by-Step Verification ({verificationSteps.length} steps)</span>
+                          <span className="mono text-[10.5px] text-[var(--meta)]">
+                            {showSteps ? 'Hide' : 'Show'}
+                          </span>
+                        </button>
+                        {showSteps && (
+                          <ol className="px-3.5 pb-3 pt-1 space-y-2 border-t border-[var(--border-soft)]">
+                            {verificationSteps.map((step, sIdx) => (
+                              <li
+                                key={sIdx}
+                                className="flex items-start gap-2.5 text-[12.5px] leading-relaxed text-[var(--fg-2)]"
+                              >
+                                <span className="w-4 h-4 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
+                                  <Check className="w-2.5 h-2.5" />
+                                </span>
+                                <span>
+                                  <span className="mono text-[11px] text-[var(--meta)] mr-1.5">
+                                    {sIdx + 1}.
+                                  </span>
+                                  <InlineMathText text={step} />
+                                </span>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Card Footer Controls */}
+                <div className="flex items-center justify-between pt-2 border-t border-[var(--border-soft)]">
+                  <button
+                    onClick={() => setShowHint((h) => !h)}
+                    disabled={answered}
+                    className="btn-quiet flex items-center gap-1.5 text-[12px] text-[var(--muted)] hover:text-[var(--fg)] disabled:opacity-40"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5" />
+                    <span>{showHint ? 'Hide Hint' : 'Show Hint'}</span>
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => goTo((safeIndex - 1 + questions.length) % questions.length)}
+                      disabled={questions.length <= 1}
+                      className="btn-quiet h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center gap-1 disabled:opacity-40"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Prev</span>
+                    </button>
+
+                    <button
+                      onClick={() => goTo((safeIndex + 1) % questions.length)}
+                      disabled={questions.length <= 1}
+                      className="btn-tactile h-8 px-3.5 rounded-[6px] text-[12px] fw-510 flex items-center gap-1.5 disabled:opacity-40"
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                    >
+                      <span>Next Question</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Session Summary Banner when all questions answered */}
+            {stats.complete && (
+              <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-[13.5px] fw-510 text-[var(--fg)]">
+                    Practice set complete — {stats.correct}/{stats.total} verified (
+                    {Math.round((stats.correct / stats.total) * 100)}%)
+                  </div>
+                  <div className="text-[12px] text-[var(--muted)]">
+                    Retry this set or ask Codex for fresh angles on {activeNote.title}.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleRestart}
+                    className="btn-quiet h-8 px-3 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Retry</span>
+                  </button>
+                  <button
+                    onClick={handleRegenerate}
+                    className="btn-tactile h-8 px-3 rounded-[6px] text-[12px] fw-510 flex items-center gap-1.5"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>New Codex Set</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+};

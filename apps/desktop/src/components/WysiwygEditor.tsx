@@ -1,0 +1,2186 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  EditorContent,
+  Node,
+  NodeViewWrapper,
+  ReactNodeViewRenderer,
+  mergeAttributes,
+  useEditor,
+  type Editor,
+  type JSONContent,
+  type NodeViewProps,
+} from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import Placeholder from '@tiptap/extension-placeholder';
+import { TextSelection } from '@tiptap/pm/state';
+import {
+  BarChart3,
+  Check,
+  Code2,
+  Heading2,
+  Loader2,
+  Minus,
+  Sigma,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+import {
+  convertExpressionToLatex,
+  detectMathAtCursor,
+  extractMathPhraseAtCursor,
+  getAlternateGroupings,
+  type MathMatch,
+  type MathSuggestion,
+} from '../lib/mathParser';
+import { MathBlock } from './MathText';
+import { ProjectileArtifact, SvdArtifact } from './Artifacts';
+
+/* -------------------------------------------------------------------------- */
+/*  Markdown <-> TipTap JSON Round-Trip Conversion                            */
+/* -------------------------------------------------------------------------- */
+
+function parseInlineMarkdown(text: string): JSONContent[] {
+  if (!text) return [];
+
+  const nodes: JSONContent[] = [];
+  // Matches inline math ($...$), bold (**...**), inline code (`...`), or italic (*...*)
+  const tokenRe = /(\$[^$\n]+\$|\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\n]+\*)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      const plain = text.slice(lastIndex, match.index);
+      if (plain) nodes.push({ type: 'text', text: plain });
+    }
+
+    const token = match[0];
+    if (token.startsWith('$') && token.endsWith('$') && token.length > 2) {
+      nodes.push({
+        type: 'inlineMath',
+        attrs: { latex: token.slice(1, -1) },
+      });
+    } else if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+      const inner = token.slice(2, -2);
+      if (inner) {
+        nodes.push({
+          type: 'text',
+          text: inner,
+          marks: [{ type: 'bold' }],
+        });
+      }
+    } else if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
+      const inner = token.slice(1, -1);
+      if (inner) {
+        nodes.push({
+          type: 'text',
+          text: inner,
+          marks: [{ type: 'code' }],
+        });
+      }
+    } else if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
+      const inner = token.slice(1, -1);
+      if (inner) {
+        nodes.push({
+          type: 'text',
+          text: inner,
+          marks: [{ type: 'italic' }],
+        });
+      }
+    } else if (token) {
+      nodes.push({ type: 'text', text: token });
+    }
+
+    lastIndex = tokenRe.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    const tail = text.slice(lastIndex);
+    if (tail) nodes.push({ type: 'text', text: tail });
+  }
+
+  return nodes;
+}
+
+export function markdownToTiptapDoc(markdown: string): JSONContent {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const content: JSONContent[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd)\s*$/i);
+    if (artifactMatch) {
+      content.push({
+        type: 'artifactBlock',
+        attrs: { artifactType: artifactMatch[1].toLowerCase() as 'projectile' | 'svd' },
+      });
+      i++;
+      continue;
+    }
+
+    // 2. Fenced code block
+    if (trimmed.startsWith('```')) {
+      const language = trimmed.slice(3).trim() || null;
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length && lines[i].trim().startsWith('```')) i++;
+      const codeText = codeLines.join('\n');
+      content.push({
+        type: 'codeBlock',
+        attrs: { language },
+        content: codeText ? [{ type: 'text', text: codeText }] : undefined,
+      });
+      continue;
+    }
+
+    // 3. Block math $$...$$ (single line or multi-line)
+    if (trimmed.startsWith('$$')) {
+      if (trimmed.length > 4 && trimmed.endsWith('$$')) {
+        const latex = trimmed.slice(2, -2).trim();
+        content.push({ type: 'blockMath', attrs: { latex } });
+        i++;
+        continue;
+      }
+      const mathLines: string[] = [];
+      const firstRest = trimmed.slice(2).trim();
+      if (firstRest) mathLines.push(firstRest);
+      i++;
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        if (cur.endsWith('$$')) {
+          const beforeEnd = cur.slice(0, -2).trim();
+          if (beforeEnd) mathLines.push(beforeEnd);
+          i++;
+          break;
+        }
+        mathLines.push(lines[i]);
+        i++;
+      }
+      content.push({ type: 'blockMath', attrs: { latex: mathLines.join('\n').trim() } });
+      continue;
+    }
+
+    // 4. Horizontal rule
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      content.push({ type: 'horizontalRule' });
+      i++;
+      continue;
+    }
+
+    // 5. Headings (#, ##, ###)
+    const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const inline = parseInlineMarkdown(headingMatch[2]);
+      content.push({
+        type: 'heading',
+        attrs: { level },
+        content: inline.length > 0 ? inline : undefined,
+      });
+      i++;
+      continue;
+    }
+
+    // 6. Blockquote
+    if (trimmed.startsWith('>')) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
+        i++;
+      }
+      const inline = parseInlineMarkdown(quoteLines.join(' '));
+      content.push({
+        type: 'blockquote',
+        content: [
+          {
+            type: 'paragraph',
+            content: inline.length > 0 ? inline : undefined,
+          },
+        ],
+      });
+      continue;
+    }
+
+    // 7. Bullet list
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: JSONContent[] = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        const itemText = lines[i].trim().replace(/^[-*]\s+/, '');
+        const inline = parseInlineMarkdown(itemText);
+        items.push({
+          type: 'listItem',
+          content: [{ type: 'paragraph', content: inline.length > 0 ? inline : undefined }],
+        });
+        i++;
+      }
+      content.push({ type: 'bulletList', content: items });
+      continue;
+    }
+
+    // 8. Ordered list
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: JSONContent[] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        const itemText = lines[i].trim().replace(/^\d+\.\s+/, '');
+        const inline = parseInlineMarkdown(itemText);
+        items.push({
+          type: 'listItem',
+          content: [{ type: 'paragraph', content: inline.length > 0 ? inline : undefined }],
+        });
+        i++;
+      }
+      content.push({ type: 'orderedList', content: items });
+      continue;
+    }
+
+    // 9. Standard paragraph (join consecutive plain lines until blank or block starter)
+    const paraLines: string[] = [];
+    while (i < lines.length) {
+      const cur = lines[i].trim();
+      if (!cur) break;
+      if (
+        paraLines.length > 0 &&
+        (cur.startsWith('#') ||
+          cur.startsWith('$$') ||
+          cur.startsWith('```') ||
+          cur.startsWith('>') ||
+          cur.startsWith(':::artifact ') ||
+          /^[-*]\s+/.test(cur) ||
+          /^\d+\.\s+/.test(cur) ||
+          /^(-{3,}|\*{3,})$/.test(cur))
+      ) {
+        break;
+      }
+      paraLines.push(lines[i]);
+      i++;
+    }
+    const inline = parseInlineMarkdown(paraLines.join('\n'));
+    content.push({
+      type: 'paragraph',
+      content: inline.length > 0 ? inline : undefined,
+    });
+  }
+
+  if (content.length === 0) {
+    content.push({ type: 'paragraph' });
+  }
+
+  return { type: 'doc', content };
+}
+
+function serializeInlineNodes(nodes?: JSONContent[]): string {
+  if (!nodes || nodes.length === 0) return '';
+  return nodes
+    .map((node) => {
+      if (node.type === 'inlineMath') {
+        const latex = String(node.attrs?.latex ?? '').trim();
+        return latex ? `$${latex}$` : '';
+      }
+      if (node.type === 'hardBreak') {
+        return '\n';
+      }
+      if (node.type === 'text') {
+        let out = node.text ?? '';
+        const marks = node.marks ?? [];
+        // Apply code first, then italic, then bold
+        const hasCode = marks.some((m) => m.type === 'code');
+        const hasItalic = marks.some((m) => m.type === 'italic');
+        const hasBold = marks.some((m) => m.type === 'bold');
+        if (hasCode) out = `\`${out}\``;
+        if (hasItalic) out = `*${out}*`;
+        if (hasBold) out = `**${out}**`;
+        return out;
+      }
+      return '';
+    })
+    .join('');
+}
+
+export function tiptapDocToMarkdown(doc: JSONContent): string {
+  const blocks = doc.content ?? [];
+  const out: string[] = [];
+
+  for (const block of blocks) {
+    switch (block.type) {
+      case 'heading': {
+        const level = Math.min(3, Math.max(1, Number(block.attrs?.level ?? 1)));
+        const prefix = '#'.repeat(level);
+        out.push(`${prefix} ${serializeInlineNodes(block.content)}`);
+        break;
+      }
+      case 'paragraph': {
+        const text = serializeInlineNodes(block.content);
+        if (text.length > 0 || blocks.length === 1) {
+          out.push(text);
+        }
+        break;
+      }
+      case 'blockMath': {
+        const latex = String(block.attrs?.latex ?? '').trim();
+        out.push(`$$${latex}$$`);
+        break;
+      }
+      case 'artifactBlock': {
+        const kind = block.attrs?.artifactType === 'svd' ? 'svd' : 'projectile';
+        out.push(`:::artifact ${kind}`);
+        break;
+      }
+      case 'codeBlock': {
+        const lang = block.attrs?.language ? String(block.attrs.language) : '';
+        const code = (block.content ?? []).map((n) => n.text ?? '').join('');
+        out.push(`\`\`\`${lang}\n${code}\n\`\`\``);
+        break;
+      }
+      case 'horizontalRule': {
+        out.push('---');
+        break;
+      }
+      case 'blockquote': {
+        const inner = (block.content ?? [])
+          .map((child) => serializeInlineNodes(child.content))
+          .join('\n')
+          .split('\n')
+          .map((line) => `> ${line}`)
+          .join('\n');
+        out.push(inner);
+        break;
+      }
+      case 'bulletList': {
+        const items = (block.content ?? []).map((li) => {
+          const text = (li.content ?? []).map((p) => serializeInlineNodes(p.content)).join(' ');
+          return `- ${text}`;
+        });
+        out.push(items.join('\n'));
+        break;
+      }
+      case 'orderedList': {
+        const items = (block.content ?? []).map((li, idx) => {
+          const text = (li.content ?? []).map((p) => serializeInlineNodes(p.content)).join(' ');
+          return `${idx + 1}. ${text}`;
+        });
+        out.push(items.join('\n'));
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  return out.join('\n\n');
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Shared Types & Callbacks Bridge for TipTap NodeViews                      */
+/* -------------------------------------------------------------------------- */
+
+interface EditingMathState {
+  kind: 'inline' | 'block';
+  pos: number;
+  latex: string;
+  rect: { left: number; top: number; bottom: number; width: number };
+}
+
+interface EditorCallbacks {
+  onEditMath: (state: EditingMathState) => void;
+  onExportHtml: () => void;
+  activeEditingPos: number | null;
+}
+
+interface CaretCoords {
+  left: number;
+  top: number;
+  bottom: number;
+}
+
+interface SlashCommandItem {
+  id: string;
+  command: string;
+  title: string;
+  description: string;
+  keywords: string[];
+  icon: React.ReactNode;
+}
+
+const SLASH_COMMANDS: SlashCommandItem[] = [
+  {
+    id: 'heading',
+    command: '/heading',
+    title: 'Section Heading',
+    description: 'Insert a clean section heading (H2)',
+    keywords: ['heading', 'h2', 'title', 'section'],
+    icon: <Heading2 className="w-4 h-4" />,
+  },
+  {
+    id: 'equation',
+    command: '/equation',
+    title: 'Display Equation',
+    description: 'Centered KaTeX math block with live editor',
+    keywords: ['equation', 'math', 'latex', 'formula', 'katex'],
+    icon: <Sigma className="w-4 h-4" />,
+  },
+  {
+    id: 'code',
+    command: '/code',
+    title: 'Code Block',
+    description: 'Monospace fenced code snippet',
+    keywords: ['code', 'snippet', 'pre', 'script'],
+    icon: <Code2 className="w-4 h-4" />,
+  },
+  {
+    id: 'projectile',
+    command: '/projectile',
+    title: 'Projectile Simulation',
+    description: 'Interactive kinematics & air-drag curve artifact',
+    keywords: ['projectile', 'physics', 'simulation', 'trajectory', 'artifact'],
+    icon: <TrendingUp className="w-4 h-4" />,
+  },
+  {
+    id: 'svd',
+    command: '/svd',
+    title: 'SVD Spectrum',
+    description: 'Interactive Eckart–Young low-rank singular values',
+    keywords: ['svd', 'spectrum', 'matrix', 'singular', 'artifact'],
+    icon: <BarChart3 className="w-4 h-4" />,
+  },
+  {
+    id: 'divider',
+    command: '/divider',
+    title: 'Divider',
+    description: 'Subtle horizontal section separator',
+    keywords: ['divider', 'hr', 'line', 'separator', 'rule'],
+    icon: <Minus className="w-4 h-4" />,
+  },
+];
+
+/* -------------------------------------------------------------------------- */
+/*  Custom TipTap Node Views (InlineMath, BlockMath, ArtifactBlock)           */
+/* -------------------------------------------------------------------------- */
+
+const InlineMathNodeView: React.FC<NodeViewProps> = ({ node, getPos, selected, extension }) => {
+  const latex = String(node.attrs.latex ?? '');
+  const callbacksRef = extension.options.callbacksRef as React.MutableRefObject<EditorCallbacks>;
+  const pos = typeof getPos === 'function' ? getPos() : undefined;
+  const isEditing = pos !== undefined && callbacksRef.current.activeEditingPos === pos;
+
+  const handleClick = (e: React.MouseEvent<HTMLSpanElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof pos !== 'number') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    callbacksRef.current.onEditMath({
+      kind: 'inline',
+      pos,
+      latex,
+      rect: { left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width },
+    });
+  };
+
+  return (
+    <NodeViewWrapper as="span" className="inline align-baseline">
+      <span
+        role="button"
+        tabIndex={0}
+        onClick={handleClick}
+        title="Click to edit equation or switch grouping"
+        className={`inline-flex items-baseline rounded-[5px] px-1 py-[1px] mx-[1px] cursor-pointer transition-colors border ${
+          isEditing || selected
+            ? 'bg-[var(--surface-elevated)] border-[var(--accent)]'
+            : 'border-transparent hover:bg-[var(--surface)] hover:border-[var(--border)]'
+        }`}
+      >
+        <MathBlock latex={latex || '\\square'} />
+      </span>
+    </NodeViewWrapper>
+  );
+};
+
+const BlockMathNodeView: React.FC<NodeViewProps> = ({ node, getPos, selected, extension }) => {
+  const latex = String(node.attrs.latex ?? '');
+  const callbacksRef = extension.options.callbacksRef as React.MutableRefObject<EditorCallbacks>;
+  const pos = typeof getPos === 'function' ? getPos() : undefined;
+  const isEditing = pos !== undefined && callbacksRef.current.activeEditingPos === pos;
+
+  const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof pos !== 'number') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    callbacksRef.current.onEditMath({
+      kind: 'block',
+      pos,
+      latex,
+      rect: { left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width },
+    });
+  };
+
+  return (
+    <NodeViewWrapper className="my-4" contentEditable={false}>
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={handleClick}
+        title="Click to edit block equation or switch grouping"
+        className={`group relative shell-outer cursor-pointer transition-colors ${
+          isEditing || selected ? 'ring-1 ring-[var(--accent)]' : 'hover:border-[var(--muted)]'
+        }`}
+      >
+        <div className="shell-inner px-5 py-4 text-center overflow-x-auto">
+          {latex.trim() ? (
+            <MathBlock latex={latex} display />
+          ) : (
+            <span className="mono text-[12.5px] text-[var(--meta)]">Click to write equation…</span>
+          )}
+        </div>
+        <span className="pointer-events-none absolute top-2.5 right-3 opacity-0 group-hover:opacity-100 transition-opacity text-[10.5px] mono px-1.5 py-0.5 rounded bg-[var(--bg)] border border-[var(--border)] text-[var(--muted)]">
+          Edit LaTeX
+        </span>
+      </div>
+    </NodeViewWrapper>
+  );
+};
+
+const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, extension }) => {
+  const artifactType = node.attrs.artifactType === 'svd' ? 'svd' : 'projectile';
+  const callbacksRef = extension.options.callbacksRef as React.MutableRefObject<EditorCallbacks>;
+
+  return (
+    <NodeViewWrapper className="my-4 relative group" contentEditable={false}>
+      {artifactType === 'svd' ? (
+        <SvdArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : (
+        <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      )}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          deleteNode();
+        }}
+        title="Remove interactive artifact"
+        className="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-2 -right-2 w-6 h-6 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--muted)] hover:text-[var(--fg)] flex items-center justify-center shadow-md cursor-pointer"
+      >
+        <X className="w-3 h-3" />
+      </button>
+    </NodeViewWrapper>
+  );
+};
+
+function createCustomExtensions(callbacksRef: React.MutableRefObject<EditorCallbacks>) {
+  const InlineMath = Node.create({
+    name: 'inlineMath',
+    group: 'inline',
+    inline: true,
+    atom: true,
+    selectable: true,
+    addOptions() {
+      return { callbacksRef };
+    },
+    addAttributes() {
+      return {
+        latex: {
+          default: '',
+          parseHTML: (el) => el.getAttribute('data-latex') || '',
+          renderHTML: (attrs) => ({ 'data-latex': attrs.latex }),
+        },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'span[data-type="inline-math"]' }];
+    },
+    renderHTML({ HTMLAttributes }) {
+      return ['span', mergeAttributes({ 'data-type': 'inline-math' }, HTMLAttributes)];
+    },
+    addNodeView() {
+      return ReactNodeViewRenderer(InlineMathNodeView);
+    },
+  });
+
+  const BlockMath = Node.create({
+    name: 'blockMath',
+    group: 'block',
+    atom: true,
+    selectable: true,
+    addOptions() {
+      return { callbacksRef };
+    },
+    addAttributes() {
+      return {
+        latex: {
+          default: '',
+          parseHTML: (el) => el.getAttribute('data-latex') || '',
+          renderHTML: (attrs) => ({ 'data-latex': attrs.latex }),
+        },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'div[data-type="block-math"]' }];
+    },
+    renderHTML({ HTMLAttributes }) {
+      return ['div', mergeAttributes({ 'data-type': 'block-math' }, HTMLAttributes)];
+    },
+    addNodeView() {
+      return ReactNodeViewRenderer(BlockMathNodeView);
+    },
+  });
+
+  const ArtifactBlock = Node.create({
+    name: 'artifactBlock',
+    group: 'block',
+    atom: true,
+    selectable: true,
+    addOptions() {
+      return { callbacksRef };
+    },
+    addAttributes() {
+      return {
+        artifactType: {
+          default: 'projectile',
+          parseHTML: (el) => el.getAttribute('data-artifact-type') || 'projectile',
+          renderHTML: (attrs) => ({ 'data-artifact-type': attrs.artifactType }),
+        },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'div[data-type="artifact-block"]' }];
+    },
+    renderHTML({ HTMLAttributes }) {
+      return ['div', mergeAttributes({ 'data-type': 'artifact-block' }, HTMLAttributes)];
+    },
+    addNodeView() {
+      return ReactNodeViewRenderer(ArtifactBlockNodeView, {
+        stopEvent: ({ event }) => {
+          const target = event.target as HTMLElement | null;
+          return Boolean(target && target.closest('input, button, select, textarea, label'));
+        },
+      });
+    },
+  });
+
+  return [InlineMath, BlockMath, ArtifactBlock];
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Popover Viewport Clamping Helpers                                         */
+/* -------------------------------------------------------------------------- */
+
+function getAnchoredAboveStyle(
+  coords: { left: number; top: number; bottom: number },
+  popoverWidth: number,
+  minTopClearance = 165
+): React.CSSProperties {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const left = Math.max(16, Math.min(coords.left, vw - popoverWidth - 16));
+  const placeBelow = coords.top < minTopClearance;
+
+  if (placeBelow) {
+    return {
+      position: 'fixed',
+      left,
+      top: coords.bottom + 10,
+      zIndex: 60,
+    };
+  }
+
+  return {
+    position: 'fixed',
+    left,
+    top: coords.top - 10,
+    transform: 'translateY(-100%)',
+    zIndex: 60,
+  };
+}
+
+function getAnchoredBelowStyle(
+  coords: { left: number; top: number; bottom: number },
+  popoverWidth: number,
+  estimatedHeight = 290
+): React.CSSProperties {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const left = Math.max(16, Math.min(coords.left, vw - popoverWidth - 16));
+  const flipAbove = coords.bottom + estimatedHeight + 16 > vh && coords.top > estimatedHeight;
+
+  if (flipAbove) {
+    return {
+      position: 'fixed',
+      left,
+      top: coords.top - 8,
+      transform: 'translateY(-100%)',
+      zIndex: 60,
+    };
+  }
+
+  return {
+    position: 'fixed',
+    left,
+    top: coords.bottom + 8,
+    zIndex: 60,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Main WysiwygEditor Component                                              */
+/* -------------------------------------------------------------------------- */
+
+export interface WysiwygEditorProps {
+  noteId: string;
+  content: string;
+  onChange: (markdown: string) => void;
+  useSerifHeadings: boolean;
+  monoHeadings?: boolean;
+  onExportHtml: () => void;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Client-Side Instant AI Math Cache (<1ms) & Tight Caret Context Slicer     */
+/* -------------------------------------------------------------------------- */
+
+const AI_MATH_CACHE_LIMIT = 128;
+const aiMathClientCache = new Map<string, MathSuggestion[]>();
+
+export function normalizeAiMathKey(input: string): string {
+  return input.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function getCachedAiMath(input: string): MathSuggestion[] | undefined {
+  const key = normalizeAiMathKey(input);
+  if (!key) return undefined;
+  const hit = aiMathClientCache.get(key);
+  if (hit) {
+    // Refresh LRU order
+    aiMathClientCache.delete(key);
+    aiMathClientCache.set(key, hit);
+  }
+  return hit;
+}
+
+export function setCachedAiMath(input: string, suggestions: MathSuggestion[]): void {
+  const key = normalizeAiMathKey(input);
+  if (!key || suggestions.length === 0) return;
+  if (aiMathClientCache.has(key)) {
+    aiMathClientCache.delete(key);
+  } else if (aiMathClientCache.size >= AI_MATH_CACHE_LIMIT) {
+    const oldest = aiMathClientCache.keys().next().value;
+    if (oldest !== undefined) aiMathClientCache.delete(oldest);
+  }
+  aiMathClientCache.set(key, suggestions);
+}
+
+/**
+ * Slices a tight ~280-char context window centered around the caret/selection
+ * so AI math prefill latency stays near-zero.
+ */
+export function sliceCaretContextWindow(
+  text: string,
+  caretStart: number,
+  caretEnd = caretStart,
+  maxChars = 280
+): string {
+  if (!text) return '';
+  if (text.length <= maxChars) return text.trim();
+  const mid = Math.floor((caretStart + caretEnd) / 2);
+  const half = Math.floor(maxChars / 2);
+  let from = Math.max(0, mid - half);
+  let to = Math.min(text.length, from + maxChars);
+  if (to - from < maxChars) {
+    from = Math.max(0, to - maxChars);
+  }
+  return text.slice(from, to).trim();
+}
+
+export type MathInterpretEngine =
+  | 'cached'
+  | 'ollama'
+  | 'app-server'
+  | 'warm-server'
+  | 'codex-app-server'
+  | 'codex'
+  | 'fallback'
+  | string;
+
+export function formatMathEngineBadge(engine?: MathInterpretEngine, elapsedMs?: number): string {
+  if (!engine) return '';
+  if (engine === 'cached') return 'Cached · 0ms';
+
+  const label =
+    engine === 'ollama'
+      ? 'Ollama'
+      : engine === 'app-server' || engine === 'warm-server' || engine === 'codex-app-server'
+        ? 'Warm Server'
+        : engine === 'codex'
+          ? 'Codex'
+          : engine === 'fallback'
+            ? 'Local'
+            : engine;
+
+  if (typeof elapsedMs === 'number' && Number.isFinite(elapsedMs) && elapsedMs >= 0) {
+    const timing = elapsedMs < 1000 ? `${Math.round(elapsedMs)}ms` : `${(elapsedMs / 1000).toFixed(1)}s`;
+    return `${label} · ${timing}`;
+  }
+  return label;
+}
+
+interface ActiveMathPopover {
+  match: MathMatch;
+  pmFrom: number;
+  pmTo: number;
+  coords: CaretCoords;
+  isAiTriggered?: boolean;
+  aiLoading?: boolean;
+  aiEngine?: MathInterpretEngine;
+  aiElapsedMs?: number;
+  aiError?: string | null;
+}
+
+interface AiInterpretResponse {
+  ok?: boolean;
+  suggestions?: Array<{ label: string; latex: string }>;
+  engine?: MathInterpretEngine;
+  elapsedMs?: number;
+  error?: string;
+}
+
+type CodexInterpretMathFn = (payload: {
+  input: string;
+  context?: string;
+}) => Promise<AiInterpretResponse>;
+
+interface ActiveSlashMenu {
+  query: string;
+  pmFrom: number;
+  pmTo: number;
+  coords: CaretCoords;
+}
+
+export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
+  noteId,
+  content,
+  onChange,
+  useSerifHeadings,
+  monoHeadings = false,
+  onExportHtml,
+}) => {
+  const [mathPopover, setMathPopover] = useState<ActiveMathPopover | null>(null);
+  const [selectedMathIdx, setSelectedMathIdx] = useState(0);
+  const [dismissedMathKey, setDismissedMathKey] = useState<string | null>(null);
+  const [customMathOpen, setCustomMathOpen] = useState(false);
+  const [customMathLatex, setCustomMathLatex] = useState('');
+
+  const [slashMenu, setSlashMenu] = useState<ActiveSlashMenu | null>(null);
+  const [selectedSlashIdx, setSelectedSlashIdx] = useState(0);
+
+  const [editingMath, setEditingMath] = useState<EditingMathState | null>(null);
+  const [editDraftLatex, setEditDraftLatex] = useState('');
+
+  const lastEmittedMarkdownRef = useRef<string>(content);
+  const lastNoteIdRef = useRef<string>(noteId);
+  const isApplyingExternalRef = useRef<boolean>(false);
+  const aiRequestIdRef = useRef<number>(0);
+  const editPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const filteredSlashCommands = useMemo(() => {
+    if (!slashMenu) return SLASH_COMMANDS;
+    const q = slashMenu.query.trim().toLowerCase();
+    if (!q) return SLASH_COMMANDS;
+    return SLASH_COMMANDS.filter(
+      (item) =>
+        item.id.includes(q) ||
+        item.title.toLowerCase().includes(q) ||
+        item.keywords.some((kw) => kw.includes(q))
+    );
+  }, [slashMenu]);
+
+  // Ref for fresh state inside TipTap keydown & NodeView handlers
+  const callbacksRef = useRef<EditorCallbacks>({
+    onEditMath: () => {},
+    onExportHtml,
+    activeEditingPos: null,
+  });
+
+  const openEquationEditor = useCallback((state: EditingMathState) => {
+    setMathPopover(null);
+    setSlashMenu(null);
+    setCustomMathOpen(false);
+    setEditingMath(state);
+    setEditDraftLatex(state.latex);
+  }, []);
+
+  callbacksRef.current = {
+    onEditMath: openEquationEditor,
+    onExportHtml,
+    activeEditingPos: editingMath?.pos ?? null,
+  };
+
+  const customExtensions = useMemo(() => createCustomExtensions(callbacksRef), []);
+
+  // Refs for synchronous access in ProseMirror handleKeyDown
+  const mathStateRef = useRef({
+    mathPopover,
+    selectedMathIdx,
+    customMathOpen,
+    slashMenu,
+    selectedSlashIdx,
+    filteredSlashCommands,
+    dismissedMathKey,
+  });
+  mathStateRef.current = {
+    mathPopover,
+    selectedMathIdx,
+    customMathOpen,
+    slashMenu,
+    selectedSlashIdx,
+    filteredSlashCommands,
+    dismissedMathKey,
+  };
+
+  const editorRef = useRef<Editor | null>(null);
+
+  const acceptSmartMath = useCallback(
+    (
+      latex: string,
+      addTrailingSpace = true,
+      overridePopover?: ActiveMathPopover | null,
+      asBlock = false
+    ) => {
+      const ed = editorRef.current;
+      const pop = overridePopover ?? mathStateRef.current.mathPopover;
+      if (!ed || !pop) return;
+
+      aiRequestIdRef.current++;
+
+      if (asBlock) {
+        ed.chain()
+          .focus()
+          .deleteRange({ from: pop.pmFrom, to: pop.pmTo })
+          .insertContent([
+            { type: 'blockMath', attrs: { latex } },
+            { type: 'paragraph' },
+          ])
+          .run();
+      } else {
+        const contentToInsert: JSONContent[] = [{ type: 'inlineMath', attrs: { latex } }];
+        if (addTrailingSpace) {
+          contentToInsert.push({ type: 'text', text: ' ' });
+        }
+
+        ed.chain()
+          .focus()
+          .insertContentAt({ from: pop.pmFrom, to: pop.pmTo }, contentToInsert)
+          .run();
+      }
+
+      setMathPopover(null);
+      setSelectedMathIdx(0);
+      setCustomMathOpen(false);
+      setDismissedMathKey(null);
+    },
+    []
+  );
+
+  const runAiMathInterpret = useCallback(
+    async (
+      rawInput: string,
+      pmFrom: number,
+      pmTo: number,
+      coords: CaretCoords,
+      context?: string,
+      existingSuggestions: MathSuggestion[] = []
+    ) => {
+      const cleanInput = rawInput.trim();
+      if (!cleanInput) return;
+
+      // Always invalidate any previous in-flight request immediately
+      const reqId = ++aiRequestIdRef.current;
+
+      setSlashMenu(null);
+      setEditingMath(null);
+      setCustomMathOpen(false);
+      setDismissedMathKey(null);
+      setSelectedMathIdx(0);
+
+      // Instant <1ms client-side cache hit (zero IPC / model round-trip)
+      const cached = getCachedAiMath(cleanInput);
+      if (cached && cached.length > 0) {
+        setMathPopover({
+          match: {
+            start: 0,
+            end: cleanInput.length,
+            raw: cleanInput,
+            suggestions: cached,
+          },
+          pmFrom,
+          pmTo,
+          coords,
+          isAiTriggered: true,
+          aiLoading: false,
+          aiEngine: 'cached',
+          aiElapsedMs: 0,
+          aiError: null,
+        });
+        return;
+      }
+
+      const localSeed =
+        existingSuggestions.length > 0 ? existingSuggestions : convertExpressionToLatex(cleanInput);
+
+      setMathPopover({
+        match: {
+          start: 0,
+          end: cleanInput.length,
+          raw: cleanInput,
+          suggestions: localSeed,
+        },
+        pmFrom,
+        pmTo,
+        coords,
+        isAiTriggered: true,
+        aiLoading: true,
+        aiError: null,
+      });
+
+      const bridgeFn = (window.mushin as unknown as { codexInterpretMath?: CodexInterpretMathFn } | undefined)
+        ?.codexInterpretMath;
+
+      if (!bridgeFn) {
+        if (aiRequestIdRef.current !== reqId) return;
+        setMathPopover((prev) =>
+          prev && prev.pmFrom === pmFrom && prev.pmTo === pmTo
+            ? {
+                ...prev,
+                aiLoading: false,
+                aiEngine: localSeed.length > 0 ? 'fallback' : undefined,
+                aiElapsedMs: localSeed.length > 0 ? 0 : undefined,
+                aiError:
+                  localSeed.length === 0
+                    ? 'AI interpreter requires the desktop bridge — click Modify to enter LaTeX.'
+                    : null,
+              }
+            : prev
+        );
+        return;
+      }
+
+      try {
+        const res = await bridgeFn({ input: cleanInput, context });
+        if (aiRequestIdRef.current !== reqId) return;
+
+        const seen = new Set<string>();
+        const merged: MathSuggestion[] = [];
+        const aiItems = Array.isArray(res?.suggestions) ? res.suggestions : [];
+
+        for (const item of aiItems) {
+          const tex = String(item?.latex ?? '').trim();
+          if (!tex || seen.has(tex)) continue;
+          seen.add(tex);
+          merged.push({
+            label: String(item?.label || 'AI'),
+            latex: tex,
+            rawReplacement: `$${tex}$`,
+          });
+        }
+
+        // Preserve any distinct local parser interpretations after AI results
+        for (const loc of localSeed) {
+          if (merged.length >= 4) break;
+          if (!seen.has(loc.latex)) {
+            seen.add(loc.latex);
+            merged.push(loc);
+          }
+        }
+
+        if (merged.length > 0) {
+          setCachedAiMath(cleanInput, merged);
+        }
+
+        setSelectedMathIdx(0);
+        setMathPopover((prev) => {
+          if (!prev || prev.pmFrom !== pmFrom || prev.pmTo !== pmTo) return prev;
+          return {
+            ...prev,
+            match: { ...prev.match, suggestions: merged },
+            aiLoading: false,
+            aiEngine: res?.engine,
+            aiElapsedMs: res?.elapsedMs,
+            aiError: merged.length === 0 ? res?.error || 'Could not interpret expression — try Modify.' : null,
+          };
+        });
+      } catch (err) {
+        if (aiRequestIdRef.current !== reqId) return;
+        const msg = err instanceof Error ? err.message : 'AI interpretation failed';
+        setMathPopover((prev) =>
+          prev && prev.pmFrom === pmFrom && prev.pmTo === pmTo
+            ? {
+                ...prev,
+                aiLoading: false,
+                aiError: localSeed.length === 0 ? msg : null,
+              }
+            : prev
+        );
+      }
+    },
+    []
+  );
+
+  const triggerAiInterpretAtSelection = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed) return;
+
+    const { state, view } = ed;
+    const { selection } = state;
+    const { $from } = selection;
+    const parentText = $from.parent.textContent;
+    const caretWindowContext = sliceCaretContextWindow(
+      parentText,
+      $from.parentOffset,
+      Math.min(parentText.length, $from.parentOffset + (selection.to - selection.from)),
+      280
+    );
+
+    // 1. If Smart Math popover is already visible, run (or re-run) AI Interpret on its current expression
+    const currentPop = mathStateRef.current.mathPopover;
+    if (currentPop) {
+      void runAiMathInterpret(
+        currentPop.match.raw,
+        currentPop.pmFrom,
+        currentPop.pmTo,
+        currentPop.coords,
+        caretWindowContext,
+        currentPop.match.suggestions
+      );
+      return;
+    }
+
+    // 2. If user highlighted text (e.g. "3x3 identity matrix"), interpret the selection
+    if (!selection.empty) {
+      const selectedText = state.doc.textBetween(selection.from, selection.to, ' ').trim();
+      if (!selectedText) return;
+      let coords: CaretCoords;
+      try {
+        const c = view.coordsAtPos(selection.from);
+        coords = { left: c.left, top: c.top, bottom: c.bottom };
+      } catch {
+        return;
+      }
+      void runAiMathInterpret(selectedText, selection.from, selection.to, coords, caretWindowContext);
+      return;
+    }
+
+    // 3. Collapsed caret: extract natural phrase before the cursor
+    const textBefore = $from.parent.textBetween(0, $from.parentOffset, ' ', ' ');
+    const phrase = extractMathPhraseAtCursor(textBefore, textBefore.length);
+    if (!phrase) return;
+
+    const blockStart = $from.start();
+    const pmFrom = blockStart + phrase.start;
+    const pmTo = blockStart + phrase.end;
+    let coords: CaretCoords;
+    try {
+      const c = view.coordsAtPos(selection.from);
+      coords = { left: c.left, top: c.top, bottom: c.bottom };
+    } catch {
+      return;
+    }
+
+    void runAiMathInterpret(phrase.raw, pmFrom, pmTo, coords, caretWindowContext);
+  }, [runAiMathInterpret]);
+
+  const executeSlashCommand = useCallback((cmd: SlashCommandItem, overrideMenu?: ActiveSlashMenu | null) => {
+    const ed = editorRef.current;
+    const menu = overrideMenu ?? mathStateRef.current.slashMenu;
+    if (!ed || !menu) return;
+
+    // Delete the `/query` trigger text first
+    ed.chain().focus().deleteRange({ from: menu.pmFrom, to: menu.pmTo }).run();
+    setSlashMenu(null);
+    setSelectedSlashIdx(0);
+
+    switch (cmd.id) {
+      case 'heading': {
+        ed.chain().focus().setHeading({ level: 2 }).run();
+        break;
+      }
+      case 'equation': {
+        const insertPos = ed.state.selection.from;
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'blockMath', attrs: { latex: '' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+
+        // Locate the newly inserted blockMath node and immediately open the live LaTeX editor above it
+        requestAnimationFrame(() => {
+          let foundPos: number | null = null;
+          ed.state.doc.descendants((node, pos) => {
+            if (node.type.name === 'blockMath' && node.attrs.latex === '' && pos >= Math.max(0, insertPos - 2)) {
+              if (foundPos === null) foundPos = pos;
+            }
+          });
+          if (foundPos !== null) {
+            const domNode = ed.view.nodeDOM(foundPos) as HTMLElement | null;
+            const rect = domNode
+              ? domNode.getBoundingClientRect()
+              : (() => {
+                  const c = ed.view.coordsAtPos(foundPos);
+                  return { left: c.left, top: c.top, bottom: c.bottom, width: 360 };
+                })();
+            openEquationEditor({
+              kind: 'block',
+              pos: foundPos,
+              latex: '',
+              rect: { left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width },
+            });
+          }
+        });
+        break;
+      }
+      case 'code': {
+        ed.chain().focus().setCodeBlock().run();
+        break;
+      }
+      case 'projectile': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'projectile' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'svd': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'svd' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'divider': {
+        ed.chain().focus().setHorizontalRule().run();
+        break;
+      }
+    }
+  }, [openEquationEditor]);
+
+  const inspectCaretContext = useCallback((ed: Editor, isRepositionOnly = false) => {
+    const { state, view } = ed;
+    const { selection } = state;
+
+    const existingPop = mathStateRef.current.mathPopover;
+
+    // Keep an active ⌘M AI-triggered popover alive if the selection still matches its range
+    if (existingPop?.isAiTriggered) {
+      const sameSelection =
+        (selection.from === existingPop.pmFrom && selection.to === existingPop.pmTo) ||
+        (selection.empty && selection.from === existingPop.pmTo);
+      if (sameSelection) {
+        try {
+          const anchorPos = selection.empty ? selection.from : selection.from;
+          const c = view.coordsAtPos(anchorPos);
+          setMathPopover((prev) =>
+            prev ? { ...prev, coords: { left: c.left, top: c.top, bottom: c.bottom } } : prev
+          );
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      if (!isRepositionOnly) {
+        aiRequestIdRef.current++;
+      }
+    }
+
+    if (!selection.empty) {
+      setMathPopover(null);
+      setSlashMenu(null);
+      return;
+    }
+
+    const { $from } = selection;
+
+    // Never trigger popovers inside code blocks or inline code marks
+    if ($from.parent.type.name === 'codeBlock' || ed.isActive('code')) {
+      setMathPopover(null);
+      setSlashMenu(null);
+      return;
+    }
+
+    // Use single-space leafText so character indices map 1:1 with ProseMirror offsets
+    const textBefore = $from.parent.textBetween(0, $from.parentOffset, ' ', ' ');
+    const blockStart = $from.start();
+
+    let coords: CaretCoords;
+    try {
+      const c = view.coordsAtPos(selection.from);
+      coords = { left: c.left, top: c.top, bottom: c.bottom };
+    } catch {
+      return;
+    }
+
+    // 1. Check Slash Command trigger: `/` at start of block or after whitespace
+    const slashMatch = textBefore.match(/(?:^|\s)(\/([a-zA-Z0-9-]*))$/);
+    if (slashMatch) {
+      const fullSlash = slashMatch[1];
+      const query = slashMatch[2];
+      const pmTo = selection.from;
+      const pmFrom = pmTo - fullSlash.length;
+      setSlashMenu({ query, pmFrom, pmTo, coords });
+      setSelectedSlashIdx(0);
+      setMathPopover(null);
+      return;
+    } else {
+      setSlashMenu(null);
+    }
+
+    // 2. Check Smart Inline Math trigger at caret
+    const match = detectMathAtCursor(textBefore, textBefore.length);
+    if (match) {
+      const pmFrom = blockStart + match.start;
+      const pmTo = blockStart + match.end;
+      const dismissKey = `${pmFrom}:${match.raw}`;
+      if (mathStateRef.current.dismissedMathKey === dismissKey) {
+        setMathPopover(null);
+        return;
+      }
+      setMathPopover((prev) => {
+        if (!prev || prev.match.raw !== match.raw || prev.pmFrom !== pmFrom) {
+          setSelectedMathIdx(0);
+          setCustomMathOpen(false);
+          return { match, pmFrom, pmTo, coords };
+        }
+        // Preserve AI-enriched suggestions if same expression/range
+        return {
+          ...prev,
+          pmTo,
+          coords,
+          match: prev.aiEngine || prev.aiLoading ? prev.match : match,
+        };
+      });
+    } else {
+      setMathPopover(null);
+      setCustomMathOpen(false);
+      if (mathStateRef.current.dismissedMathKey) {
+        setDismissedMathKey(null);
+      }
+    }
+  }, []);
+
+  const triggerAiRef = useRef(triggerAiInterpretAtSelection);
+  triggerAiRef.current = triggerAiInterpretAtSelection;
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3] },
+      }),
+      Placeholder.configure({
+        placeholder: "Write naturally… type '/' for commands, x^2+4, or press ⌘M for AI math",
+      }),
+      ...customExtensions,
+    ],
+    content: markdownToTiptapDoc(content),
+    editorProps: {
+      attributes: {
+        class: 'mushin-wysiwyg outline-none min-h-[420px] pb-32',
+        spellcheck: 'false',
+      },
+      handleKeyDown: (_view, event) => {
+        const st = mathStateRef.current;
+
+        // 0. Universal AI Math Interpretation shortcut: ⌘M / Ctrl+M
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'm') {
+          event.preventDefault();
+          triggerAiRef.current();
+          return true;
+        }
+
+        // 1. Slash command menu keyboard navigation
+        if (st.slashMenu) {
+          const items = st.filteredSlashCommands;
+          if (event.key === 'ArrowDown' && items.length > 0) {
+            event.preventDefault();
+            setSelectedSlashIdx((i) => (i + 1) % items.length);
+            return true;
+          }
+          if (event.key === 'ArrowUp' && items.length > 0) {
+            event.preventDefault();
+            setSelectedSlashIdx((i) => (i - 1 + items.length) % items.length);
+            return true;
+          }
+          if ((event.key === 'Enter' || event.key === 'Tab') && items.length > 0) {
+            event.preventDefault();
+            const chosen = items[Math.min(st.selectedSlashIdx, items.length - 1)];
+            if (chosen) executeSlashCommand(chosen, st.slashMenu);
+            return true;
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setSlashMenu(null);
+            return true;
+          }
+        }
+
+        // 2. Caret-anchored Smart Inline Math keyboard controls
+        if (st.mathPopover && !st.customMathOpen) {
+          const suggestions = st.mathPopover.match.suggestions;
+          const active =
+            suggestions.length > 0
+              ? suggestions[Math.min(st.selectedMathIdx, suggestions.length - 1)]
+              : null;
+
+          if ((event.key === ' ' || event.key === 'Tab') && active) {
+            event.preventDefault();
+            acceptSmartMath(active.latex, event.key === ' ', st.mathPopover);
+            return true;
+          }
+          if (event.key === 'Enter' && st.mathPopover.isAiTriggered && active) {
+            event.preventDefault();
+            acceptSmartMath(active.latex, false, st.mathPopover);
+            return true;
+          }
+          if (event.key === 'ArrowDown' && suggestions.length > 1) {
+            event.preventDefault();
+            setSelectedMathIdx((i) => (i + 1) % suggestions.length);
+            return true;
+          }
+          if (event.key === 'ArrowUp' && suggestions.length > 1) {
+            event.preventDefault();
+            setSelectedMathIdx((i) => (i - 1 + suggestions.length) % suggestions.length);
+            return true;
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            aiRequestIdRef.current++;
+            setDismissedMathKey(`${st.mathPopover.pmFrom}:${st.mathPopover.match.raw}`);
+            setMathPopover(null);
+            return true;
+          }
+        }
+
+        return false;
+      },
+    },
+    onUpdate: ({ editor: ed }) => {
+      if (isApplyingExternalRef.current) return;
+      // Typing invalidates any in-flight ⌘M request immediately so stale popovers never flash
+      aiRequestIdRef.current++;
+      const md = tiptapDocToMarkdown(ed.getJSON());
+      lastEmittedMarkdownRef.current = md;
+      onChange(md);
+      inspectCaretContext(ed);
+    },
+    onSelectionUpdate: ({ editor: ed }) => {
+      if (isApplyingExternalRef.current) return;
+      inspectCaretContext(ed);
+    },
+  });
+
+  editorRef.current = editor;
+
+  // Sync external note switches OR external edits (e.g. Codex Approve & Apply diff edit).
+  // For same-note external edits, apply a minimal ProseMirror diff transaction so
+  // undo history (⌘Z), cursor position, and focus are preserved cleanly.
+  useEffect(() => {
+    if (!editor) return;
+    const noteChanged = lastNoteIdRef.current !== noteId;
+    const contentChangedExternally = content !== lastEmittedMarkdownRef.current;
+
+    if (!noteChanged && !contentChangedExternally) return;
+
+    if (noteChanged) {
+      lastNoteIdRef.current = noteId;
+      lastEmittedMarkdownRef.current = content;
+      aiRequestIdRef.current++;
+      setMathPopover(null);
+      setSlashMenu(null);
+      setEditingMath(null);
+      setDismissedMathKey(null);
+      isApplyingExternalRef.current = true;
+      editor.commands.setContent(markdownToTiptapDoc(content), { emitUpdate: false });
+      lastEmittedMarkdownRef.current = tiptapDocToMarkdown(editor.getJSON());
+      isApplyingExternalRef.current = false;
+      return;
+    }
+
+    // Same-note external update (e.g., Codex Approve & Apply or Undo):
+    // Apply minimal diff slice to preserve undo stack and avoid stealing/losing focus.
+    const oldDoc = editor.state.doc;
+    const newDoc = editor.schema.nodeFromJSON(markdownToTiptapDoc(content));
+
+    if (newDoc.eq(oldDoc)) {
+      lastEmittedMarkdownRef.current = content;
+      return;
+    }
+
+    const diffStart = oldDoc.content.findDiffStart(newDoc.content);
+    const diffEnd = oldDoc.content.findDiffEnd(newDoc.content);
+
+    if (diffStart === null || diffEnd === null) {
+      lastEmittedMarkdownRef.current = content;
+      return;
+    }
+
+    let endA = diffEnd.a;
+    let endB = diffEnd.b;
+    const overlap = diffStart - Math.min(endA, endB);
+    if (overlap > 0) {
+      endA += overlap;
+      endB += overlap;
+    }
+
+    const prevFrom = editor.state.selection.from;
+    const tr = editor.state.tr;
+
+    try {
+      tr.replace(diffStart, endA, newDoc.slice(diffStart, endB));
+    } catch {
+      tr.replaceWith(0, oldDoc.content.size, newDoc.content);
+    }
+
+    const mappedPos = Math.max(1, Math.min(tr.mapping.map(prevFrom), tr.doc.content.size));
+    try {
+      tr.setSelection(TextSelection.near(tr.doc.resolve(mappedPos)));
+    } catch {
+      // keep ProseMirror's default mapped selection
+    }
+
+    setMathPopover(null);
+    setSlashMenu(null);
+    setEditingMath(null);
+
+    isApplyingExternalRef.current = true;
+    editor.view.dispatch(tr);
+    lastEmittedMarkdownRef.current = tiptapDocToMarkdown(editor.getJSON());
+    isApplyingExternalRef.current = false;
+  }, [editor, noteId, content]);
+
+  // Reposition popovers on scroll/resize
+  useEffect(() => {
+    if (!editor || (!mathPopover && !slashMenu)) return;
+    const handleReposition = () => inspectCaretContext(editor, true);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+    return () => {
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+    };
+  }, [editor, mathPopover, slashMenu, inspectCaretContext]);
+
+  // Close in-place equation edit popover on click outside
+  useEffect(() => {
+    if (!editingMath) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (editPopoverRef.current && !editPopoverRef.current.contains(e.target as globalThis.Node)) {
+        setEditingMath(null);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, [editingMath]);
+
+  /* ------------------------------------------------------------------------ */
+  /*  In-Place Equation Edit / Grouping Switch Handlers                       */
+  /* ------------------------------------------------------------------------ */
+
+  const applyEditedMath = (nextLatex: string, targetKind?: 'inline' | 'block') => {
+    if (!editor || !editingMath) return;
+    const cleanLatex = nextLatex.trim();
+    const { pos, kind } = editingMath;
+    const node = editor.state.doc.nodeAt(pos);
+    if (!node) {
+      setEditingMath(null);
+      return;
+    }
+
+    if (!cleanLatex) {
+      // Delete empty equation node
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from: pos, to: pos + node.nodeSize })
+        .run();
+      setEditingMath(null);
+      return;
+    }
+
+    const finalKind = targetKind ?? kind;
+    if (finalKind === kind) {
+      const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, latex: cleanLatex });
+      editor.view.dispatch(tr);
+      editor.commands.focus();
+    } else if (finalKind === 'block') {
+      // Convert inlineMath -> blockMath
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from: pos, to: pos + node.nodeSize })
+        .insertContent({ type: 'blockMath', attrs: { latex: cleanLatex } })
+        .run();
+    } else {
+      // Convert blockMath -> paragraph containing inlineMath
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from: pos, to: pos + node.nodeSize })
+        .insertContent({
+          type: 'paragraph',
+          content: [{ type: 'inlineMath', attrs: { latex: cleanLatex } }],
+        })
+        .run();
+    }
+
+    setEditingMath(null);
+  };
+
+  const deleteEditedMath = () => {
+    if (!editor || !editingMath) return;
+    const node = editor.state.doc.nodeAt(editingMath.pos);
+    if (node) {
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from: editingMath.pos, to: editingMath.pos + node.nodeSize })
+        .run();
+    }
+    setEditingMath(null);
+  };
+
+  const editGroupings: MathSuggestion[] = useMemo(() => {
+    if (!editingMath) return [];
+    return getAlternateGroupings(editDraftLatex);
+  }, [editingMath, editDraftLatex]);
+
+  const activeMathSuggestion =
+    mathPopover && mathPopover.match.suggestions.length > 0
+      ? mathPopover.match.suggestions[Math.min(selectedMathIdx, mathPopover.match.suggestions.length - 1)]
+      : null;
+
+  const headingModeClass = monoHeadings
+    ? 'mushin-headings-mono'
+    : useSerifHeadings
+      ? 'mushin-headings-serif'
+      : 'mushin-headings-sans';
+
+  return (
+    <div className={`relative ${headingModeClass}`}>
+      {/* Scoped calm typography & ProseMirror rules respecting existing CSS tokens */}
+      <style>{`
+        .mushin-wysiwyg {
+          color: var(--fg-2);
+          font-size: 14.5px;
+          line-height: 1.74;
+          caret-color: var(--accent);
+        }
+        .mushin-wysiwyg > * + * {
+          margin-top: 0.9rem;
+        }
+        .mushin-wysiwyg h1 {
+          color: var(--fg);
+          margin-top: 0.25rem;
+          margin-bottom: 0.5rem;
+        }
+        .mushin-headings-serif .mushin-wysiwyg h1 {
+          font-family: "New York", "Iowan Old Style", "Georgia", serif;
+          font-size: 32px;
+          line-height: 1.15;
+          letter-spacing: -0.024em;
+          font-weight: 400;
+        }
+        .mushin-headings-sans .mushin-wysiwyg h1 {
+          font-size: 28px;
+          line-height: 1.16;
+          letter-spacing: -0.025em;
+          font-weight: 600;
+        }
+        .mushin-headings-mono .mushin-wysiwyg h1 {
+          font-family: ui-monospace, "SF Mono", "Berkeley Mono", Menlo, monospace;
+          text-transform: uppercase;
+          font-size: 24px;
+          letter-spacing: -0.02em;
+          font-weight: 400;
+        }
+        .mushin-wysiwyg h2 {
+          color: var(--fg);
+          font-size: 17.5px;
+          line-height: 1.35;
+          letter-spacing: -0.015em;
+          font-weight: 600;
+          margin-top: 1.65rem;
+        }
+        .mushin-wysiwyg h3 {
+          color: var(--fg);
+          font-size: 15px;
+          line-height: 1.4;
+          font-weight: 510;
+          margin-top: 1.25rem;
+        }
+        .mushin-wysiwyg p {
+          color: var(--fg-2);
+        }
+        .mushin-wysiwyg strong {
+          color: var(--fg);
+          font-weight: 600;
+        }
+        .mushin-wysiwyg em {
+          font-style: italic;
+        }
+        .mushin-wysiwyg code {
+          font-family: ui-monospace, "SF Mono", "Berkeley Mono", Menlo, monospace;
+          font-size: 12.5px;
+          background: var(--surface);
+          border: 1px solid var(--border-soft);
+          color: var(--fg);
+          border-radius: 5px;
+          padding: 0.1rem 0.35rem;
+        }
+        .mushin-wysiwyg pre {
+          background: var(--surface);
+          border: 1px solid var(--border);
+          border-radius: 10px;
+          padding: 0.9rem 1rem;
+          overflow-x: auto;
+          font-family: ui-monospace, "SF Mono", "Berkeley Mono", Menlo, monospace;
+          font-size: 12.5px;
+          line-height: 1.6;
+          color: var(--fg-2);
+        }
+        .mushin-wysiwyg pre code {
+          background: transparent;
+          border: none;
+          padding: 0;
+          font-size: inherit;
+          color: inherit;
+        }
+        .mushin-wysiwyg ul {
+          list-style-type: disc;
+          padding-left: 1.35rem;
+        }
+        .mushin-wysiwyg ol {
+          list-style-type: decimal;
+          padding-left: 1.35rem;
+        }
+        .mushin-wysiwyg li {
+          margin-top: 0.35rem;
+        }
+        .mushin-wysiwyg li p {
+          margin: 0;
+        }
+        .mushin-wysiwyg blockquote {
+          border-left: 2px solid var(--accent);
+          padding-left: 1rem;
+          color: var(--muted);
+          font-style: italic;
+        }
+        .mushin-wysiwyg hr {
+          border: 0;
+          border-top: 1px solid var(--border);
+          margin: 1.5rem 0;
+        }
+        .mushin-wysiwyg p.is-editor-empty:first-child::before {
+          content: attr(data-placeholder);
+          float: left;
+          color: var(--meta);
+          pointer-events: none;
+          height: 0;
+        }
+      `}</style>
+
+      {/* Main Rich In-Place Editor Surface */}
+      <EditorContent editor={editor} />
+
+      {/* 1. CARET-ANCHORED SMART INLINE MATH + AI INTERPRETATION POPOVER */}
+      {mathPopover && (
+        <div
+          style={getAnchoredAboveStyle(mathPopover.coords, 410)}
+          className="w-[410px] max-w-[calc(100vw-32px)] shell-outer shadow-2xl"
+          onMouseDown={(e) => {
+            // Keep editor focus when clicking buttons (except inside custom LaTeX input)
+            if ((e.target as HTMLElement).tagName !== 'INPUT') {
+              e.preventDefault();
+            }
+          }}
+        >
+          <div className="shell-inner px-3 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] min-w-0">
+                <span className="mono px-1.5 py-0.5 rounded bg-[var(--bg)] border border-[var(--border)] text-[var(--fg)] truncate max-w-[140px]">
+                  {mathPopover.match.raw}
+                </span>
+                {mathPopover.aiLoading ? (
+                  <span className="inline-flex items-center gap-1 text-[var(--accent)]">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>Interpreting…</span>
+                  </span>
+                ) : (
+                  <>
+                    {activeMathSuggestion && (
+                      <>
+                        <span className="kbd">Space</span>
+                        <span>or</span>
+                        <span className="kbd">Tab</span>
+                      </>
+                    )}
+                    {mathPopover.match.suggestions.length > 1 && (
+                      <>
+                        <span className="text-[var(--meta)]">·</span>
+                        <span className="kbd">↑↓</span>
+                      </>
+                    )}
+                    {mathPopover.aiEngine && (
+                      <span className="mono text-[10px] px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg)] text-[var(--accent)] shrink-0">
+                        {formatMathEngineBadge(mathPopover.aiEngine, mathPopover.aiElapsedMs)}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  aiRequestIdRef.current++;
+                  setDismissedMathKey(`${mathPopover.pmFrom}:${mathPopover.match.raw}`);
+                  setMathPopover(null);
+                }}
+                className="text-[var(--muted)] hover:text-[var(--fg)] p-0.5 rounded shrink-0"
+                aria-label="Dismiss math preview"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Primary + Alternate KaTeX Previews */}
+            {mathPopover.match.suggestions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {mathPopover.match.suggestions.map((sug, idx) => {
+                  const active = idx === selectedMathIdx;
+                  return (
+                    <button
+                      key={`${sug.latex}-${idx}`}
+                      type="button"
+                      onClick={() => acceptSmartMath(sug.latex, true)}
+                      onMouseEnter={() => setSelectedMathIdx(idx)}
+                      className="btn-quiet px-2.5 py-1.5 rounded-[7px] border flex items-center gap-2 text-left max-w-full overflow-x-auto"
+                      style={{
+                        borderColor: active ? 'var(--accent)' : 'var(--border)',
+                        backgroundColor: active ? 'var(--surface-elevated)' : 'var(--bg)',
+                      }}
+                    >
+                      <MathBlock latex={sug.latex} />
+                      <span className="text-[10.5px] text-[var(--muted)] shrink-0">{sug.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Loading placeholder when AI is interpreting a natural phrase with no local preview */}
+            {mathPopover.aiLoading && mathPopover.match.suggestions.length === 0 && (
+              <div className="px-3 py-2.5 rounded-[7px] border border-[var(--border-soft)] bg-[var(--bg)] flex items-center gap-2 text-[11.5px] text-[var(--muted)]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
+                <span>Generating KaTeX interpretations…</span>
+              </div>
+            )}
+
+            {/* Calm inline error if AI could not interpret */}
+            {mathPopover.aiError && (
+              <div className="text-[11px] text-[var(--muted)] px-1">{mathPopover.aiError}</div>
+            )}
+
+            {/* Action Row: AI Interpret (⌘M), Insert as Block (for matrices/display), Modify */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={mathPopover.aiLoading}
+                  onClick={() => triggerAiInterpretAtSelection()}
+                  className="btn-quiet px-2 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] text-[11px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {mathPopover.aiLoading ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-[var(--accent)]" />
+                  ) : (
+                    <Sparkles className="w-3 h-3 text-[var(--accent)]" />
+                  )}
+                  <span>AI Interpret</span>
+                  <span className="kbd">⌘M</span>
+                </button>
+
+                {activeMathSuggestion && (
+                  <button
+                    type="button"
+                    onClick={() => acceptSmartMath(activeMathSuggestion.latex, false, mathPopover, true)}
+                    className="btn-quiet px-2 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[11px] text-[var(--muted)] hover:text-[var(--fg)]"
+                  >
+                    As Block
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomMathLatex(activeMathSuggestion?.latex ?? mathPopover.match.raw);
+                  setCustomMathOpen((v) => !v);
+                }}
+                className="btn-quiet px-2 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>Modify</span>
+              </button>
+            </div>
+
+            {/* Optional inline LaTeX tweak box */}
+            {customMathOpen && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (customMathLatex.trim()) {
+                    acceptSmartMath(customMathLatex.trim(), true);
+                  }
+                }}
+                className="flex items-center gap-2 pt-2 border-t border-[var(--border-soft)]"
+              >
+                <input
+                  value={customMathLatex}
+                  onChange={(e) => setCustomMathLatex(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setCustomMathOpen(false);
+                      editor?.commands.focus();
+                    }
+                  }}
+                  placeholder="Edit LaTeX, e.g. x^{2+4}"
+                  autoFocus
+                  className="flex-1 h-7 px-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[12px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                />
+                <div className="px-2 py-0.5 rounded-[6px] border border-[var(--border-soft)] bg-[var(--bg)] min-w-[48px] text-center">
+                  <MathBlock latex={customMathLatex || '\\;'} />
+                </div>
+                <button
+                  type="submit"
+                  className="btn-tactile h-7 px-2.5 rounded-[6px] text-[11.5px] fw-510"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                >
+                  Insert
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 2. CARET-ANCHORED `/` SLASH COMMAND MENU */}
+      {slashMenu && (
+        <div
+          style={getAnchoredBelowStyle(slashMenu.coords, 280)}
+          className="w-[280px] max-w-[calc(100vw-32px)] shell-outer shadow-2xl"
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <div className="shell-inner p-1.5">
+            <div className="px-2 py-1 flex items-center justify-between text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+              <span>Insert Block</span>
+              <span className="mono lowercase">/{slashMenu.query}</span>
+            </div>
+
+            {filteredSlashCommands.length === 0 ? (
+              <div className="px-2.5 py-3 text-[12px] text-[var(--muted)]">
+                No matching command for <span className="mono">/{slashMenu.query}</span>
+              </div>
+            ) : (
+              <div className="space-y-0.5 mt-0.5">
+                {filteredSlashCommands.map((cmd, idx) => {
+                  const active = idx === Math.min(selectedSlashIdx, filteredSlashCommands.length - 1);
+                  return (
+                    <button
+                      key={cmd.id}
+                      type="button"
+                      onClick={() => executeSlashCommand(cmd)}
+                      onMouseEnter={() => setSelectedSlashIdx(idx)}
+                      className="w-full px-2.5 py-2 rounded-[7px] flex items-center gap-2.5 text-left transition-colors"
+                      style={{
+                        backgroundColor: active ? 'var(--surface-elevated)' : 'transparent',
+                      }}
+                    >
+                      <span
+                        className="w-7 h-7 rounded-[6px] border flex items-center justify-center shrink-0"
+                        style={{
+                          borderColor: active ? 'var(--accent)' : 'var(--border)',
+                          backgroundColor: 'var(--bg)',
+                          color: active ? 'var(--accent)' : 'var(--muted)',
+                        }}
+                      >
+                        {cmd.icon}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12.5px] fw-510 text-[var(--fg)] truncate">
+                            {cmd.title}
+                          </span>
+                          <span className="mono text-[10.5px] text-[var(--meta)] shrink-0">
+                            {cmd.command}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[var(--muted)] truncate">
+                          {cmd.description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 3. IN-PLACE EQUATION EDIT & GROUPING SWITCHER POPOVER */}
+      {editingMath && (
+        <div
+          ref={editPopoverRef}
+          style={getAnchoredAboveStyle(editingMath.rect, 410, 210)}
+          className="w-[410px] max-w-[calc(100vw-32px)] shell-outer shadow-2xl"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              applyEditedMath(editDraftLatex);
+            }}
+            className="shell-inner p-3 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[11.5px] fw-510 text-[var(--fg)]">
+                  {editingMath.kind === 'block' ? 'Edit Display Equation' : 'Edit Inline Equation'}
+                </span>
+                <div className="inline-flex rounded-[5px] border border-[var(--border)] bg-[var(--bg)] p-0.5 text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => applyEditedMath(editDraftLatex, 'inline')}
+                    className={`px-1.5 py-0.5 rounded-[4px] ${
+                      editingMath.kind === 'inline'
+                        ? 'bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                        : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                    }`}
+                  >
+                    Inline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyEditedMath(editDraftLatex, 'block')}
+                    className={`px-1.5 py-0.5 rounded-[4px] ${
+                      editingMath.kind === 'block'
+                        ? 'bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                        : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                    }`}
+                  >
+                    Block
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingMath(null)}
+                className="text-[var(--muted)] hover:text-[var(--fg)] p-0.5 rounded"
+                aria-label="Close equation editor"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Live KaTeX Preview */}
+            <div className="px-3 py-2.5 rounded-[7px] border border-[var(--border-soft)] bg-[var(--bg)] text-center overflow-x-auto min-h-[42px] flex items-center justify-center">
+              <MathBlock latex={editDraftLatex || '\\;'} display={editingMath.kind === 'block'} />
+            </div>
+
+            {/* LaTeX Input */}
+            <input
+              value={editDraftLatex}
+              onChange={(e) => setEditDraftLatex(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setEditingMath(null);
+                  editor?.commands.focus();
+                }
+              }}
+              placeholder="e.g. x^{2} + 4, \\frac{a+b}{c}, \\int_{a}^{b} x^2 \\, dx"
+              autoFocus
+              className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[12px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+            />
+
+            {/* One-click Grouping Switcher (e.g. x^2 + 4 <-> x^{2+4}) */}
+            {editGroupings.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+                  Switch Grouping
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {editGroupings.map((alt) => (
+                    <button
+                      key={alt.latex}
+                      type="button"
+                      onClick={() => {
+                        setEditDraftLatex(alt.latex);
+                        applyEditedMath(alt.latex);
+                      }}
+                      className="btn-quiet px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] hover:bg-[var(--surface-elevated)] flex items-center gap-2"
+                    >
+                      <MathBlock latex={alt.latex} />
+                      <span className="text-[10.5px] text-[var(--muted)]">{alt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Action Footer */}
+            <div className="flex items-center justify-between pt-1 border-t border-[var(--border-soft)]">
+              <button
+                type="button"
+                onClick={deleteEditedMath}
+                className="btn-quiet px-2 py-1 rounded-[6px] text-[11.5px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete</span>
+              </button>
+              <div className="flex items-center gap-2">
+                <span className="text-[10.5px] text-[var(--meta)]">
+                  <span className="kbd">Enter</span> to save
+                </span>
+                <button
+                  type="submit"
+                  className="btn-tactile h-7 px-3 rounded-[6px] text-[12px] fw-510 flex items-center gap-1"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Apply</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

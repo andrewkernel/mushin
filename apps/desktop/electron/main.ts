@@ -1,0 +1,272 @@
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron';
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import os from 'node:os';
+import { execFile, spawn } from 'node:child_process';
+import { registerVaultIndexIpc } from './vaultIndex';
+import {
+  registerCodexAgentIpc,
+  shutdownCodexAgent,
+  warmupCodexAgent,
+} from './codexAgent';
+import { registerAudioIpc } from './audioEngine';
+
+let mainWindow: BrowserWindow | null = null;
+
+function resolveCodexBinary(): string | null {
+  const candidates = [
+    '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
+    '/opt/homebrew/bin/codex',
+    '/usr/local/bin/codex',
+  ];
+  for (const c of candidates) {
+    if (fsSync.existsSync(c)) return c;
+  }
+  return 'codex';
+}
+
+function createWindow() {
+  const iconPath = path.join(__dirname, '../public/mushin-logo.svg');
+  const icon = nativeImage.createFromPath(iconPath);
+
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 960,
+    minHeight: 620,
+    backgroundColor: '#08090a',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 15 } : undefined,
+    show: false,
+    icon: icon.isEmpty() ? undefined : icon,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    mainWindow.loadURL(devUrl);
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+  }
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+app.whenReady().then(() => {
+  app.setName('Mushin');
+  createWindow();
+  void warmupCodexAgent();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('before-quit', () => {
+  shutdownCodexAgent();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+// ─── Secure Vault & Export IPC ──────────────────────────────────────────
+
+ipcMain.handle('vault:open-folder', async () => {
+  if (!mainWindow) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Open Obsidian Vault or Local Markdown Folder',
+    properties: ['openDirectory'],
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  const folderPath = result.filePaths[0];
+  const files = await scanMarkdownFiles(folderPath);
+  return { folderPath, name: path.basename(folderPath), files };
+});
+
+async function scanMarkdownFiles(
+  rootDir: string,
+  relDir = '',
+  depth = 0
+): Promise<Array<{ id: string; title: string; folder: string; filePath: string; content: string }>> {
+  if (depth > 3) return [];
+  const entries = await fs.readdir(path.join(rootDir, relDir), { withFileTypes: true });
+  const results: Array<{ id: string; title: string; folder: string; filePath: string; content: string }> = [];
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    const full = path.join(rootDir, relDir, entry.name);
+    if (entry.isDirectory()) {
+      const nested = await scanMarkdownFiles(rootDir, path.join(relDir, entry.name), depth + 1);
+      results.push(...nested);
+    } else if (entry.isFile() && entry.name.endsWith('.md')) {
+      const content = await fs.readFile(full, 'utf8');
+      results.push({
+        id: full,
+        title: entry.name.replace(/\.md$/i, ''),
+        folder: relDir || 'Vault Root',
+        filePath: full,
+        content,
+      });
+      if (results.length >= 80) break;
+    }
+  }
+  return results;
+}
+
+ipcMain.handle('vault:write-file', async (_evt, filePath: string, content: string) => {
+  if (!filePath || !filePath.endsWith('.md')) return { ok: false };
+  await fs.writeFile(filePath, content, 'utf8');
+  return { ok: true };
+});
+
+ipcMain.handle('export:portable-html', async (_evt, suggestedName: string, htmlContent: string) => {
+  if (!mainWindow) return { ok: false };
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Export Portable Interactive HTML',
+    defaultPath: suggestedName,
+    filters: [{ name: 'Interactive HTML', extensions: ['html'] }],
+  });
+  if (result.canceled || !result.filePath) return { ok: false };
+  await fs.writeFile(result.filePath, htmlContent, 'utf8');
+  shell.showItemInFolder(result.filePath);
+  return { ok: true, filePath: result.filePath };
+});
+
+ipcMain.handle('app:open-external', async (_evt, url: string) => {
+  if (url.startsWith('https://')) {
+    await shell.openExternal(url);
+  }
+});
+
+// ─── Official Local Codex CLI IPC ───────────────────────────────────────
+
+ipcMain.handle('codex:status', async () => {
+  const bin = resolveCodexBinary();
+  if (!bin) return { available: false, version: '', loggedIn: false };
+
+  return new Promise((resolve) => {
+    execFile(bin, ['--version'], { timeout: 4000 }, (err, stdout) => {
+      if (err) {
+        resolve({ available: false, version: '', loggedIn: false });
+        return;
+      }
+      const authExists = fsSync.existsSync(path.join(os.homedir(), '.codex', 'auth.json'));
+      resolve({
+        available: true,
+        version: stdout.trim(),
+        loggedIn: authExists,
+      });
+    });
+  });
+});
+
+ipcMain.handle(
+  'codex:ask',
+  async (
+    _evt,
+    payload: { prompt: string; noteTitle: string; noteContent: string; model: string; effort: string }
+  ) => {
+    const bin = resolveCodexBinary();
+    if (!bin) {
+      return { ok: false, error: 'Codex CLI not found on this machine.' };
+    }
+
+    const tmpFile = path.join(os.tmpdir(), `mushin-codex-${Date.now()}.txt`);
+    const fullPrompt = [
+      `You are Codex operating inside Mushin, a local-first STEM knowledge workspace.`,
+      `Keep your response concise, accurate, and grounded in the active note below. Use clean Markdown and LaTeX ($...$ or $$...$$) where helpful.`,
+      ``,
+      `Active Note Title: ${payload.noteTitle}`,
+      `---`,
+      payload.noteContent.slice(0, 6000),
+      `---`,
+      `User Request: ${payload.prompt}`,
+    ].join('\n');
+
+    const args = [
+      'exec',
+      '--skip-git-repo-check',
+      '--sandbox',
+      'read-only',
+      '--ephemeral',
+      '-m',
+      payload.model,
+      '-c',
+      `model_reasoning_effort="${payload.effort}"`,
+      '-o',
+      tmpFile,
+      fullPrompt,
+    ];
+
+    const startedAt = Date.now();
+
+    return new Promise((resolve) => {
+      const child = spawn(bin, args, {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: process.env,
+      });
+
+      let stderr = '';
+      let stdout = '';
+      child.stdout.on('data', (d) => {
+        stdout += d.toString();
+      });
+      child.stderr.on('data', (d) => {
+        stderr += d.toString();
+      });
+
+      child.on('close', async (code) => {
+        const elapsedMs = Date.now() - startedAt;
+        try {
+          const text = await fs.readFile(tmpFile, 'utf8');
+          await fs.unlink(tmpFile).catch(() => {});
+          if (text.trim()) {
+            resolve({ ok: true, text: text.trim(), elapsedMs });
+            return;
+          }
+        } catch {
+          // fall through to stdout/stderr
+        }
+
+        if (code === 0 && stdout.trim()) {
+          resolve({ ok: true, text: stdout.trim(), elapsedMs });
+        } else {
+          resolve({
+            ok: false,
+            error: stderr.trim() || `Codex exited with code ${code}`,
+            elapsedMs,
+          });
+        }
+      });
+
+      child.on('error', (err) => {
+        resolve({ ok: false, error: err.message, elapsedMs: Date.now() - startedAt });
+      });
+    });
+  }
+);
+
+ipcMain.handle('codex:login', async () => {
+  const bin = resolveCodexBinary();
+  if (!bin) return { ok: false };
+  spawn(bin, ['login'], { detached: true, stdio: 'ignore' }).unref();
+  return { ok: true };
+});
+
+// ─── Modular Workspace IPC Engines (Vault Index, Codex Agent, Audio) ────
+registerVaultIndexIpc(ipcMain);
+registerCodexAgentIpc(ipcMain, () => mainWindow);
+registerAudioIpc(ipcMain);
