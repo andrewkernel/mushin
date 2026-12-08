@@ -176,20 +176,23 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
     [splitNoteId, notes]
   );
 
+  const activeId = note?.id;
+  const activeContent = note?.content;
+
   // Refresh version history when active note changes & auto-snapshot quietly after edits
   useEffect(() => {
-    if (!note) return;
-    setSnapshots(listSnapshots(note.id));
-  }, [note?.id]);
+    if (!activeId) return;
+    setSnapshots(listSnapshots(activeId));
+  }, [activeId]);
 
   useEffect(() => {
-    if (!note) return;
+    if (!activeId || activeContent === undefined) return;
     const timer = window.setTimeout(() => {
-      const res = saveSnapshot(note.id, note.content, 'Auto-snapshot');
+      const res = saveSnapshot(activeId, activeContent, 'Auto-snapshot');
       if (res.saved) setSnapshots(res.list);
     }, 15000);
     return () => window.clearTimeout(timer);
-  }, [note?.id, note?.content]);
+  }, [activeId, activeContent]);
 
   const handleContentChange = useCallback(
     (nextMarkdown: string) => {
@@ -231,7 +234,7 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
 
     let start = selStart;
     let end = selEnd;
-    let raw = '';
+    let raw: string;
 
     if (selEnd > selStart) {
       raw = note.content.slice(selStart, selEnd).trim();

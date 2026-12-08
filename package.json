@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "pnpm --filter @mushin/desktop dev",
     "build": "pnpm --filter @mushin/desktop build",
+    "lint": "pnpm --filter @mushin/desktop lint",
+    "security:check": "pnpm --filter @mushin/desktop security:check",
     "test": "pnpm --filter @mushin/desktop test",
+    "check": "pnpm lint && pnpm security:check && pnpm test && pnpm build",
     "start": "pnpm --filter @mushin/desktop start"
   }
 }

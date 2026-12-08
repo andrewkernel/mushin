@@ -832,7 +832,7 @@ export function sliceCaretContextWindow(
   const mid = Math.floor((caretStart + caretEnd) / 2);
   const half = Math.floor(maxChars / 2);
   let from = Math.max(0, mid - half);
-  let to = Math.min(text.length, from + maxChars);
+  const to = Math.min(text.length, from + maxChars);
   if (to - from < maxChars) {
     from = Math.max(0, to - maxChars);
   }

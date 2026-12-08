@@ -216,7 +216,7 @@ class LocalVaultIndexEngine {
     this.totalIndexed = pure.count;
 
     // Resolve `.workspace` storage directory (vault-local when folderPath provided, else ~/.mushin/.workspace)
-    let workspaceDir: string | null = null;
+    let workspaceDir: string | null;
     try {
       const baseDir = folderPath && fsSync.existsSync(folderPath)
         ? path.join(folderPath, '.workspace')

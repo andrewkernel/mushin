@@ -285,29 +285,32 @@ export const FunctionPlotArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
   const compiled1 = useMemo(() => compileMathFn(expr1), [expr1]);
   const compiled2 = useMemo(() => (expr2.trim() ? compileMathFn(expr2) : { fn: null }), [expr2]);
 
-  const buildPath = (fn: ((x: number) => number) | null) => {
-    if (!fn) return '';
-    const steps = 220;
-    const segments: string[] = [];
-    let current: string[] = [];
-    for (let i = 0; i <= steps; i++) {
-      const x = -domain + (2 * domain * i) / steps;
-      const y = fn(x);
-      if (!Number.isFinite(y) || Math.abs(y) > yMax * 4) {
-        if (current.length > 1) segments.push(`M ${current.join(' L ')}`);
-        current = [];
-        continue;
+  const buildPath = React.useCallback(
+    (fn: ((x: number) => number) | null) => {
+      if (!fn) return '';
+      const steps = 220;
+      const segments: string[] = [];
+      let current: string[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const x = -domain + (2 * domain * i) / steps;
+        const y = fn(x);
+        if (!Number.isFinite(y) || Math.abs(y) > yMax * 4) {
+          if (current.length > 1) segments.push(`M ${current.join(' L ')}`);
+          current = [];
+          continue;
+        }
+        const px = ((x + domain) / (2 * domain)) * w;
+        const py = h / 2 - (y / yMax) * (h / 2 - 14);
+        current.push(`${px.toFixed(1)},${py.toFixed(1)}`);
       }
-      const px = ((x + domain) / (2 * domain)) * w;
-      const py = h / 2 - (y / yMax) * (h / 2 - 14);
-      current.push(`${px.toFixed(1)},${py.toFixed(1)}`);
-    }
-    if (current.length > 1) segments.push(`M ${current.join(' L ')}`);
-    return segments.join(' ');
-  };
+      if (current.length > 1) segments.push(`M ${current.join(' L ')}`);
+      return segments.join(' ');
+    },
+    [domain, yMax]
+  );
 
-  const path1 = useMemo(() => buildPath(compiled1.fn), [compiled1.fn, domain, yMax]);
-  const path2 = useMemo(() => buildPath(compiled2.fn), [compiled2.fn, domain, yMax]);
+  const path1 = useMemo(() => buildPath(compiled1.fn), [buildPath, compiled1.fn]);
+  const path2 = useMemo(() => buildPath(compiled2.fn), [buildPath, compiled2.fn]);
 
   const hoverY1 = hoverX !== null && compiled1.fn ? compiled1.fn(hoverX) : null;
   const hoverY2 = hoverX !== null && compiled2.fn ? compiled2.fn(hoverX) : null;

@@ -428,6 +428,7 @@ export const AudioView: React.FC = () => {
 
   // Cleanup all audio resources on unmount
   useEffect(() => {
+    const urls = createdUrlsRef.current;
     return () => {
       if (recRafRef.current) cancelAnimationFrame(recRafRef.current);
       if (playRafRef.current) cancelAnimationFrame(playRafRef.current);
@@ -435,7 +436,7 @@ export const AudioView: React.FC = () => {
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
       recCtxRef.current?.close().catch(() => {});
       playCtxRef.current?.close().catch(() => {});
-      createdUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      urls.forEach((u) => URL.revokeObjectURL(u));
     };
   }, []);
 

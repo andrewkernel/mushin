@@ -1,0 +1,7 @@
+node_modules
+dist
+dist-electron
+pnpm-lock.yaml
+design-system
+docs/design-inspo
+.agents

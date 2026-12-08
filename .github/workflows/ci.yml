@@ -34,13 +34,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check Tailwind v4 w-510 regression
-        run: |
-          if grep -rnE '(^|[^a-zA-Z0-9-])w-510([^a-zA-Z0-9-]|$)' apps/desktop/src; then
-            echo "::error::Found forbidden Tailwind v4 width class 'w-510' — use 'fw-510' instead."
-            exit 1
-          fi
-          echo "✓ Zero w-510 occurrences"
+      - name: Security & static hygiene audit
+        run: pnpm security:check
+
+      - name: ESLint code quality & React hooks check
+        run: pnpm lint
 
       - name: TypeScript typecheck
         run: pnpm --filter @mushin/desktop exec tsc --noEmit

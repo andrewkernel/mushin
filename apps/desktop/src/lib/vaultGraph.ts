@@ -667,7 +667,7 @@ function computeDeterministicLayouts(
     const aIn = appliesIn.get(node.id) || 0;
     const dIn = derivedIn.get(node.id) || 0;
 
-    let col = 1;
+    let col: number;
     if (pOut > 0 && pIn === 0 && aIn === 0) {
       col = 0;
     } else if (aIn > 0 && pOut === 0) {

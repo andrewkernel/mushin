@@ -728,7 +728,7 @@ function emitLatex(node: AstNode, opts: EmitOptions = {}): string {
       if (node.kind === 'sum' || node.kind === 'prod') {
         const macro = node.kind === 'sum' ? '\\sum' : '\\prod';
         const first = node.spec[0];
-        let boundsTex = '';
+        let boundsTex: string;
         // Expect i=1..n -> binary(=, i, range(1, n))
         if (first.type === 'binary' && first.op === '=' && first.right.type === 'range') {
           const v = emitLatex(first.left, opts);
@@ -999,14 +999,6 @@ const ENGLISH_SLASH_STOPWORDS = new Set([
   'markdown',
 ]);
 
-function isMathCompatibleWord(word: string): boolean {
-  if (!word) return false;
-  if (word.length === 1 && /[a-zA-Z]/.test(word)) return true;
-  if (/^\d+(?:\.\d+)?$/.test(word)) return true;
-  if (ALL_KNOWN_MATH_WORDS.has(word) || ALL_KNOWN_MATH_WORDS.has(word.toLowerCase())) return true;
-  return false;
-}
-
 function isPureMathSegment(segment: string): boolean {
   const s = segment.trim();
   if (!s) return false;
@@ -1069,7 +1061,7 @@ function hasStrongMathSignal(candidate: string, ast: AstNode): boolean {
   if (/\b(?:sqrt|root|abs|int|sum|prod|lim|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|ln|log|exp|det)\s*\(/i.test(candidate)) {
     return true;
   }
-  if (/(?:->|=>|<=>|<=|>=|!=|\+\-|\+\/\-)/.test(candidate)) return true;
+  if (/(?:->|=>|<=>|<=|>=|!=|\+-|\+\/-)/.test(candidate)) return true;
   if (candidate.includes('/') || candidate.includes('*')) return true;
 
   // Equations or multi-term expressions like a + b = c or (x + 1)
