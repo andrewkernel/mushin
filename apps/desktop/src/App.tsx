@@ -1,10 +1,14 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  BookOpen,
+  CheckCircle2,
   FilePlus,
   FileText,
   FolderOpen,
   Keyboard,
+  Layers,
+  Loader2,
   Maximize2,
   Mic,
   Minimize2,
@@ -23,6 +27,7 @@ import { applyThemeTokens, THEMES } from './lib/themes';
 import { applyThemeCustomizations } from './lib/themeCustomizer';
 import { buildPortableHtml } from './lib/exportHtml';
 import { searchVaultNotes, type VaultSearchHit } from './lib/vaultGraph';
+import { useStudioStore } from './lib/studioStore';
 import { useWorkspaceStore, type WorkspaceMode } from './store/useWorkspaceStore';
 import { MushinLogo } from './components/MushinLogo';
 import { EditorView } from './components/EditorView';
@@ -76,9 +81,32 @@ export const App: React.FC = () => {
     setShortcutsModalOpen,
     setCodexModalOpen,
     codexConnected,
+    codexModel,
+    codexEffort,
     setCodexRuntime,
     showToast,
   } = useWorkspaceStore();
+
+  const {
+    jobs: studioJobs,
+    jobsPopoverOpen,
+    setJobsPopoverOpen,
+    codexStreamingInBackground,
+    startBackgroundReport,
+    startBackgroundQuiz,
+    openJobResult,
+    removeJob,
+  } = useStudioStore();
+
+  const [hasMountedRightSidebar, setHasMountedRightSidebar] = useState(rightSidebarOpen);
+  useEffect(() => {
+    if (rightSidebarOpen) setHasMountedRightSidebar(true);
+  }, [rightSidebarOpen]);
+
+  const runningStudioCount = useMemo(
+    () => studioJobs.filter((j) => j.status === 'running').length,
+    [studioJobs]
+  );
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -749,19 +777,153 @@ export const App: React.FC = () => {
               <span>Export HTML</span>
             </button>
 
+            {/* NotebookLM-style Background Studio Jobs Pill & Popover */}
+            <div className="relative">
+              <button
+                onClick={() => setJobsPopoverOpen(!jobsPopoverOpen)}
+                title="Generate background reports & quizzes (NotebookLM Studio)"
+                className={`btn-quiet h-8 px-3 rounded-[7px] border text-[12.5px] flex items-center gap-1.5 fw-510 ${
+                  jobsPopoverOpen || runningStudioCount > 0
+                    ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--fg-2)] hover:text-[var(--fg)]'
+                }`}
+              >
+                {runningStudioCount > 0 ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
+                ) : (
+                  <Layers className="w-3.5 h-3.5 text-[var(--muted)]" />
+                )}
+                <span>
+                  {runningStudioCount > 0
+                    ? `Studio (${runningStudioCount} running)`
+                    : studioJobs.length > 0
+                      ? `Studio (${studioJobs.length})`
+                      : 'Studio'}
+                </span>
+              </button>
+
+              {jobsPopoverOpen && (
+                <div className="absolute right-0 mt-2 w-[340px] z-40 shell-outer shadow-2xl">
+                  <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+                    <span className="fw-510 text-[var(--fg)]">Background Studio</span>
+                    <button
+                      onClick={() => setJobsPopoverOpen(false)}
+                      className="text-[var(--muted)] hover:text-[var(--fg)]"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="shell-inner p-3 space-y-3">
+                    {activeNote && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+                          Generate in Background · {activeNote.title.slice(0, 24)}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 text-[11.5px]">
+                          <button
+                            onClick={() => void startBackgroundReport(activeNote, 'report', codexModel, codexEffort)}
+                            className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                            <span>Deep-Dive Report</span>
+                          </button>
+                          <button
+                            onClick={() => void startBackgroundReport(activeNote, 'study-guide', codexModel, codexEffort)}
+                            className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
+                          >
+                            <BookOpen className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                            <span>Study Guide</span>
+                          </button>
+                          <button
+                            onClick={() => void startBackgroundReport(activeNote, 'briefing', codexModel, codexEffort)}
+                            className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
+                          >
+                            <Layers className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                            <span>Briefing Doc</span>
+                          </button>
+                          <button
+                            onClick={() => void startBackgroundQuiz(activeNote, codexModel, codexEffort)}
+                            className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                            <span>Practice Quiz</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="border-t border-[var(--border-soft)] pt-2.5 space-y-1.5">
+                      <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+                        Recent &amp; Running Jobs ({studioJobs.length})
+                      </div>
+                      {studioJobs.length === 0 ? (
+                        <div className="py-3 text-center text-[11.5px] text-[var(--muted)]">
+                          Reports and quizzes run in the background—reopen them anytime here.
+                        </div>
+                      ) : (
+                        <div className="max-h-56 overflow-y-auto space-y-1.5">
+                          {studioJobs.map((job) => (
+                            <div
+                              key={job.id}
+                              className="p-2 rounded-[6px] border border-[var(--border-soft)] bg-[var(--bg)] flex items-center justify-between gap-2 text-[11.5px]"
+                            >
+                              <button
+                                disabled={job.status !== 'done'}
+                                onClick={() => openJobResult(job.id)}
+                                className="flex-1 min-w-0 text-left flex items-center gap-2 disabled:cursor-default"
+                              >
+                                {job.status === 'running' ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)] shrink-0" />
+                                ) : job.status === 'done' ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                ) : (
+                                  <X className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="truncate text-[var(--fg)] fw-510">{job.title}</div>
+                                  <div className="mono text-[10px] text-[var(--meta)]">
+                                    {job.status === 'running'
+                                      ? 'Running in background…'
+                                      : job.status === 'done'
+                                        ? `Ready · Click to open${job.elapsedMs ? ` (${(job.elapsedMs / 1000).toFixed(1)}s)` : ''}`
+                                        : job.error || 'Failed'}
+                                  </div>
+                                </div>
+                              </button>
+                              <button
+                                onClick={() => removeJob(job.id)}
+                                title="Dismiss job"
+                                className="p-1 text-[var(--muted)] hover:text-[var(--fg)] shrink-0"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               onClick={toggleRightSidebar}
               className={`btn-quiet h-8 px-3 rounded-[7px] border text-[12.5px] flex items-center gap-1.5 fw-510 ${
-                rightSidebarOpen
+                rightSidebarOpen || codexStreamingInBackground
                   ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)]'
                   : 'border-[var(--border)] bg-[var(--surface)] text-[var(--fg-2)] hover:text-[var(--fg)]'
               }`}
             >
-              <Sparkles
-                className="w-3.5 h-3.5"
-                style={{ color: codexConnected ? 'var(--accent)' : 'var(--muted)' }}
-              />
-              <span>Codex</span>
+              {codexStreamingInBackground ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
+              ) : (
+                <Sparkles
+                  className="w-3.5 h-3.5"
+                  style={{ color: codexConnected ? 'var(--accent)' : 'var(--muted)' }}
+                />
+              )}
+              <span>{codexStreamingInBackground && !rightSidebarOpen ? 'Codex (Live)' : 'Codex'}</span>
               <span className="kbd ml-0.5">⌘L</span>
             </button>
           </div>
@@ -779,10 +941,17 @@ export const App: React.FC = () => {
             </Suspense>
           </main>
 
-          {rightSidebarOpen && (
-            <Suspense fallback={<div className="w-[340px] shrink-0 border-l border-[var(--border)] bg-[var(--rail)]" />}>
-              <RightSidebar />
-            </Suspense>
+          {/* Keep RightSidebar mounted once opened so closing ⌘L never drops live Codex streams */}
+          {hasMountedRightSidebar && (
+            <div className={rightSidebarOpen ? 'flex shrink-0 h-full' : 'hidden'}>
+              <Suspense
+                fallback={
+                  <div className="w-[340px] shrink-0 border-l border-[var(--border)] bg-[var(--rail)]" />
+                }
+              >
+                <RightSidebar />
+              </Suspense>
+            </div>
           )}
         </div>
       </div>

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { GRAPH_EDGES, GRAPH_NODES } from '../data/sampleVault';
 import { extractDocumentOutline } from '../lib/outline';
+import { useStudioStore } from '../lib/studioStore';
 import {
   getCodexBridge,
   usePracticeStore,
@@ -145,6 +146,13 @@ export const RightSidebar: React.FC = () => {
   const [streamStatus, setStreamStatus] = useState<string>('');
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   const [runtimeInfo, setRuntimeInfo] = useState<CodexRuntimeInfo | null>(null);
+  const { setCodexStreamingInBackground, startBackgroundReport, startBackgroundQuiz } =
+    useStudioStore();
+
+  useEffect(() => {
+    setCodexStreamingInBackground(loading);
+    return () => setCodexStreamingInBackground(false);
+  }, [loading, setCodexStreamingInBackground]);
 
   const effortOptions = useMemo(() => {
     const base = REASONING_EFFORTS as ReadonlyArray<{ id: string; label: string }>;
@@ -1154,18 +1162,27 @@ export const RightSidebar: React.FC = () => {
 
                 <button
                   type="button"
-                  disabled={isGeneratingPractice || !activeNote}
-                  onClick={() => handleGeneratePractice()}
-                  className="btn-quiet flex-1 h-7 px-2 rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface)] text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  disabled={!activeNote}
+                  onClick={() => {
+                    if (activeNote) void startBackgroundQuiz(activeNote, codexModel, codexEffort);
+                  }}
+                  title="Generate a Practice Quiz in the background"
+                  className="btn-quiet flex-1 h-7 px-2 rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface)] text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center justify-center gap-1 disabled:opacity-50"
                 >
-                  {isGeneratingPractice ? (
-                    <Loader2 className="w-3 h-3 animate-spin text-[var(--accent)]" />
-                  ) : (
-                    <BookOpen className="w-3 h-3" />
-                  )}
-                  <span className="truncate">
-                    {isGeneratingPractice ? 'Generating…' : 'Practice Set'}
-                  </span>
+                  <BookOpen className="w-3 h-3 shrink-0" />
+                  <span className="truncate">Quiz</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!activeNote}
+                  onClick={() => {
+                    if (activeNote) void startBackgroundReport(activeNote, 'report', codexModel, codexEffort);
+                  }}
+                  title="Generate a Deep-Dive Report in the background"
+                  className="btn-quiet h-7 px-2 rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface)] text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center justify-center gap-1 disabled:opacity-50"
+                >
+                  <FileText className="w-3 h-3 shrink-0" />
+                  <span>Report</span>
                 </button>
               </div>
               <div className="px-0.5 text-[10.5px] text-[var(--meta)] flex items-center justify-between">
