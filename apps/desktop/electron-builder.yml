@@ -13,6 +13,7 @@ files:
   - package.json
 
 mac:
+  icon: icon.icns
   category: public.app-category.productivity
   target:
     - dmg
@@ -21,12 +22,14 @@ mac:
   gatekeeperAssess: false
 
 linux:
+  icon: icon.png
   category: Education
   target:
     - AppImage
     - tar.gz
 
 win:
+  icon: icon.png
   target:
     - nsis
     - zip

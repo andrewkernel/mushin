@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
@@ -12,7 +12,53 @@ import {
 } from './codexAgent';
 import { registerAudioIpc } from './audioEngine';
 
+const APP_NAME = 'Mushin';
+app.setName(APP_NAME);
+if (process.platform === 'win32') {
+  app.setAppUserModelId('org.mushin.workspace');
+}
+
 let mainWindow: BrowserWindow | null = null;
+
+function resolveAppIconPath(): string | null {
+  const candidates = [
+    path.join(__dirname, '../public/icon.png'),
+    path.join(__dirname, '../dist/icon.png'),
+  ];
+  for (const candidate of candidates) {
+    if (fsSync.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function buildAppMenu() {
+  const isMac = process.platform === 'darwin';
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(isMac
+      ? [
+          {
+            label: APP_NAME,
+            submenu: [
+              { role: 'about' as const, label: `About ${APP_NAME}` },
+              { type: 'separator' as const },
+              { role: 'services' as const },
+              { type: 'separator' as const },
+              { role: 'hide' as const, label: `Hide ${APP_NAME}` },
+              { role: 'hideOthers' as const },
+              { role: 'unhide' as const },
+              { type: 'separator' as const },
+              { role: 'quit' as const, label: `Quit ${APP_NAME}` },
+            ],
+          },
+        ]
+      : []),
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 
 function resolveCodexBinary(): string | null {
   const candidates = [
@@ -27,10 +73,11 @@ function resolveCodexBinary(): string | null {
 }
 
 function createWindow() {
-  const iconPath = path.join(__dirname, '../public/mushin-logo.svg');
-  const icon = nativeImage.createFromPath(iconPath);
+  const iconPath = resolveAppIconPath();
+  const icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
 
   mainWindow = new BrowserWindow({
+    title: APP_NAME,
     width: 1360,
     height: 860,
     minWidth: 960,
@@ -65,7 +112,21 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-  app.setName('Mushin');
+  app.setName(APP_NAME);
+  const iconPath = resolveAppIconPath();
+  if (iconPath) {
+    const dockIcon = nativeImage.createFromPath(iconPath);
+    if (!dockIcon.isEmpty() && process.platform === 'darwin' && app.dock) {
+      app.dock.setIcon(dockIcon);
+    }
+    app.setAboutPanelOptions({
+      applicationName: APP_NAME,
+      applicationVersion: app.getVersion(),
+      copyright: '© 2026 Mushin Contributors (Apache 2.0)',
+      iconPath,
+    });
+  }
+  buildAppMenu();
   createWindow();
   void warmupCodexAgent();
 
