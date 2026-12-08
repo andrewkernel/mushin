@@ -15,6 +15,8 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
     setCommandPaletteOpen,
     codexModalOpen,
     setCodexModalOpen,
+    shortcutsModalOpen,
+    setShortcutsModalOpen,
     codexConnected,
     codexPlan,
     connectCodex,
@@ -39,11 +41,12 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
       } else if (e.key === 'Escape') {
         setCommandPaletteOpen(false);
         setCodexModalOpen(false);
+        setShortcutsModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [commandPaletteOpen, setCommandPaletteOpen, setCodexModalOpen]);
+  }, [commandPaletteOpen, setCommandPaletteOpen, setCodexModalOpen, setShortcutsModalOpen]);
 
   useEffect(() => {
     if (commandPaletteOpen) {
@@ -216,6 +219,61 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
                     Disconnect Subscription (Use Local Models Only)
                   </button>
                 )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Keyboard Shortcuts Cheatsheet Modal (⌘/) */}
+      <AnimatePresence>
+        {shortcutsModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setShortcutsModalOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center px-4"
+            style={{ backgroundColor: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="shell-outer w-full max-w-[440px] shadow-2xl"
+            >
+              <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+                <span className="fw-510 text-[var(--fg)]">Keyboard Shortcuts</span>
+                <button
+                  onClick={() => setShortcutsModalOpen(false)}
+                  className="text-[var(--muted)] hover:text-[var(--fg)]"
+                  aria-label="Close shortcuts"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="shell-inner p-3 divide-y divide-[var(--border-soft)] text-[12.5px]">
+                {[
+                  ['Full-Text Search & Command Palette', '⌘K'],
+                  ['Toggle Codex Agent Drawer', '⌘L'],
+                  ['AI Universal Math Interpreter', '⌘M'],
+                  ['Accept Math Preview', 'Space / Tab'],
+                  ['Switch Math Grouping (x²+4 ↔ x²⁺⁴)', '↑ / ↓'],
+                  ['Insert Block / Simulation', '/'],
+                  ['Toggle Focus / Zen Mode', '⌘⇧F'],
+                  ['Toggle Left Sidebar', '⌘\\'],
+                  ['Close Active Tab', '⌘W'],
+                  ['Switch Tabs 1–8', '⌘1 – ⌘8'],
+                  ['Show Keyboard Shortcuts', '⌘/'],
+                ].map(([label, keys]) => (
+                  <div key={label} className="py-2 flex items-center justify-between gap-4">
+                    <span className="text-[var(--fg-2)]">{label}</span>
+                    <span className="kbd">{keys}</span>
+                  </div>
+                ))}
               </div>
             </motion.div>
           </motion.div>

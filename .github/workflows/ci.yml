@@ -45,6 +45,9 @@ jobs:
       - name: TypeScript typecheck
         run: pnpm --filter @mushin/desktop exec tsc --noEmit
 
+      - name: Unit & integration tests
+        run: pnpm test
+
       - name: Production build (Vite + Electron main & preload)
         run: pnpm build
 

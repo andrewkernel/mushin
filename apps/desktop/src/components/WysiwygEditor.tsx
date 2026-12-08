@@ -36,7 +36,7 @@ import {
   type MathSuggestion,
 } from '../lib/mathParser';
 import { MathBlock } from './MathText';
-import { ProjectileArtifact, SvdArtifact } from './Artifacts';
+import { FunctionPlotArtifact, ProjectileArtifact, SvdArtifact } from './Artifacts';
 
 /* -------------------------------------------------------------------------- */
 /*  Markdown <-> TipTap JSON Round-Trip Conversion                            */
@@ -119,12 +119,12 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
-        attrs: { artifactType: artifactMatch[1].toLowerCase() as 'projectile' | 'svd' },
+        attrs: { artifactType: artifactMatch[1].toLowerCase() as 'projectile' | 'svd' | 'plot' },
       });
       i++;
       continue;
@@ -337,7 +337,12 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
         break;
       }
       case 'artifactBlock': {
-        const kind = block.attrs?.artifactType === 'svd' ? 'svd' : 'projectile';
+        const kind =
+          block.attrs?.artifactType === 'svd'
+            ? 'svd'
+            : block.attrs?.artifactType === 'plot'
+              ? 'plot'
+              : 'projectile';
         out.push(`:::artifact ${kind}`);
         break;
       }
@@ -441,6 +446,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     description: 'Monospace fenced code snippet',
     keywords: ['code', 'snippet', 'pre', 'script'],
     icon: <Code2 className="w-4 h-4" />,
+  },
+  {
+    id: 'plot',
+    command: '/plot',
+    title: 'Function Plotter',
+    description: 'Interactive multi-curve graphing calculator f(x), g(x)',
+    keywords: ['plot', 'graph', 'function', 'calculator', 'curve', 'math', 'artifact'],
+    icon: <TrendingUp className="w-4 h-4" />,
   },
   {
     id: 'projectile',
@@ -556,13 +569,20 @@ const BlockMathNodeView: React.FC<NodeViewProps> = ({ node, getPos, selected, ex
 };
 
 const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, extension }) => {
-  const artifactType = node.attrs.artifactType === 'svd' ? 'svd' : 'projectile';
+  const artifactType =
+    node.attrs.artifactType === 'svd'
+      ? 'svd'
+      : node.attrs.artifactType === 'plot'
+        ? 'plot'
+        : 'projectile';
   const callbacksRef = extension.options.callbacksRef as React.MutableRefObject<EditorCallbacks>;
 
   return (
     <NodeViewWrapper className="my-4 relative group" contentEditable={false}>
       {artifactType === 'svd' ? (
         <SvdArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : artifactType === 'plot' ? (
+        <FunctionPlotArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1254,6 +1274,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       }
       case 'code': {
         ed.chain().focus().setCodeBlock().run();
+        break;
+      }
+      case 'plot': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'plot' } },
+            { type: 'paragraph' },
+          ])
+          .run();
         break;
       }
       case 'projectile': {

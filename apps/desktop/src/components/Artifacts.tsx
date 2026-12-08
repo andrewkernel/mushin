@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
+import { compileMathFn } from '../lib/mathEval';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -257,6 +258,225 @@ export const SvdArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
             className="flex-1 accent-[var(--accent)]"
           />
           <span className="mono text-[var(--fg)] w-5 text-right">{rank}</span>
+        </label>
+      </div>
+    </div>
+  );
+};
+
+const PLOT_PRESETS = [
+  { label: 'Damped Wave', f1: 'sin(2*x) * exp(-0.18 * abs(x))', f2: 'exp(-0.18 * abs(x))' },
+  { label: 'Cubic & Deriv', f1: '0.15*x^3 - x', f2: '0.45*x^2 - 1' },
+  { label: 'Gaussian', f1: 'exp(-x^2 / 2)', f2: '-x * exp(-x^2 / 2)' },
+  { label: 'Sinc', f1: 'sin(2*x) / (2*x)', f2: 'cos(x) * 0.5' },
+];
+
+export const FunctionPlotArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [expr1, setExpr1] = useState(PLOT_PRESETS[0].f1);
+  const [expr2, setExpr2] = useState(PLOT_PRESETS[0].f2);
+  const [domain, setDomain] = useState(8);
+  const [hoverX, setHoverX] = useState<number | null>(null);
+
+  const w = 520;
+  const h = 210;
+  const yMax = Math.max(1.8, domain * 0.35);
+
+  const compiled1 = useMemo(() => compileMathFn(expr1), [expr1]);
+  const compiled2 = useMemo(() => (expr2.trim() ? compileMathFn(expr2) : { fn: null }), [expr2]);
+
+  const buildPath = (fn: ((x: number) => number) | null) => {
+    if (!fn) return '';
+    const steps = 220;
+    const segments: string[] = [];
+    let current: string[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const x = -domain + (2 * domain * i) / steps;
+      const y = fn(x);
+      if (!Number.isFinite(y) || Math.abs(y) > yMax * 4) {
+        if (current.length > 1) segments.push(`M ${current.join(' L ')}`);
+        current = [];
+        continue;
+      }
+      const px = ((x + domain) / (2 * domain)) * w;
+      const py = h / 2 - (y / yMax) * (h / 2 - 14);
+      current.push(`${px.toFixed(1)},${py.toFixed(1)}`);
+    }
+    if (current.length > 1) segments.push(`M ${current.join(' L ')}`);
+    return segments.join(' ');
+  };
+
+  const path1 = useMemo(() => buildPath(compiled1.fn), [compiled1.fn, domain, yMax]);
+  const path2 = useMemo(() => buildPath(compiled2.fn), [compiled2.fn, domain, yMax]);
+
+  const hoverY1 = hoverX !== null && compiled1.fn ? compiled1.fn(hoverX) : null;
+  const hoverY2 = hoverX !== null && compiled2.fn ? compiled2.fn(hoverX) : null;
+  const hoverPx = hoverX !== null ? ((hoverX + domain) / (2 * domain)) * w : null;
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">Interactive Function Plotter</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {PLOT_PRESETS.map((p) => (
+            <button
+              key={p.label}
+              onClick={() => {
+                setExpr1(p.f1);
+                setExpr2(p.f2);
+              }}
+              className="btn-quiet px-2 py-0.5 rounded text-[11px] border border-[var(--border-soft)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]"
+            >
+              {p.label}
+            </button>
+          ))}
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-4 space-y-3.5">
+        {/* Equation Inputs */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
+          <div className="flex items-center gap-2 px-2.5 h-8 rounded-md border border-[var(--border)] bg-[var(--bg)]">
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--accent)' }} />
+            <span className="mono text-[11px] text-[var(--muted)] shrink-0">f(x) =</span>
+            <input
+              value={expr1}
+              onChange={(e) => setExpr1(e.target.value)}
+              spellCheck={false}
+              className="w-full bg-transparent mono text-[12px] text-[var(--fg)] outline-none"
+            />
+          </div>
+          <div className="flex items-center gap-2 px-2.5 h-8 rounded-md border border-[var(--border)] bg-[var(--bg)]">
+            <span className="w-2 h-2 rounded-full shrink-0 bg-[var(--muted)]" />
+            <span className="mono text-[11px] text-[var(--muted)] shrink-0">g(x) =</span>
+            <input
+              value={expr2}
+              onChange={(e) => setExpr2(e.target.value)}
+              placeholder="optional second curve"
+              spellCheck={false}
+              className="w-full bg-transparent mono text-[12px] text-[var(--fg)] placeholder:text-[var(--meta)] outline-none"
+            />
+          </div>
+        </div>
+
+        {(compiled1.error || (expr2.trim() && compiled2.error)) && (
+          <div className="text-[11px] text-red-400 mono">
+            {compiled1.error || compiled2.error}
+          </div>
+        )}
+
+        {/* Interactive SVG Plot */}
+        <div className="rounded-md border border-[var(--border-soft)] bg-[var(--bg)] p-2 relative">
+          <svg
+            viewBox={`0 0 ${w} ${h}`}
+            className="w-full h-52 cursor-crosshair"
+            onMouseMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
+              setHoverX(-domain + ratio * 2 * domain);
+            }}
+            onMouseLeave={() => setHoverX(null)}
+          >
+            {/* Coordinate Axes */}
+            <line x1="0" y1={h / 2} x2={w} y2={h / 2} stroke="var(--border)" strokeWidth="1" />
+            <line x1={w / 2} y1="0" x2={w / 2} y2={h} stroke="var(--border)" strokeWidth="1" />
+
+            {/* Subtle Quarter Gridlines */}
+            {[0.25, 0.75].map((f) => (
+              <React.Fragment key={f}>
+                <line x1={w * f} y1="0" x2={w * f} y2={h} stroke="var(--border-soft)" strokeWidth="1" />
+                <line x1="0" y1={h * f} x2={w} y2={h * f} stroke="var(--border-soft)" strokeWidth="1" />
+              </React.Fragment>
+            ))}
+
+            {/* Secondary Curve g(x) */}
+            {path2 && (
+              <path
+                d={path2}
+                fill="none"
+                stroke="var(--muted)"
+                strokeWidth="1.5"
+                strokeDasharray="4 4"
+                strokeLinecap="round"
+              />
+            )}
+
+            {/* Primary Curve f(x) */}
+            {path1 && (
+              <path
+                d={path1}
+                fill="none"
+                stroke="var(--accent)"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+              />
+            )}
+
+            {/* Interactive Hover Crosshair */}
+            {hoverPx !== null && (
+              <>
+                <line
+                  x1={hoverPx}
+                  y1="0"
+                  x2={hoverPx}
+                  y2={h}
+                  stroke="var(--border)"
+                  strokeDasharray="2 3"
+                  strokeWidth="1"
+                />
+                {hoverY1 !== null && Number.isFinite(hoverY1) && Math.abs(hoverY1) <= yMax * 1.1 && (
+                  <circle
+                    cx={hoverPx}
+                    cy={h / 2 - (hoverY1 / yMax) * (h / 2 - 14)}
+                    r="4"
+                    fill="var(--accent)"
+                  />
+                )}
+              </>
+            )}
+          </svg>
+
+          {/* Hover Coordinate Readout */}
+          <div className="mt-1.5 flex items-center justify-between text-[11px] mono text-[var(--muted)] px-1">
+            <span>
+              {hoverX !== null
+                ? `x = ${hoverX.toFixed(2)}  ·  f(x) = ${
+                    hoverY1 !== null && Number.isFinite(hoverY1) ? hoverY1.toFixed(3) : '—'
+                  }${
+                    hoverY2 !== null && Number.isFinite(hoverY2) ? `  ·  g(x) = ${hoverY2.toFixed(3)}` : ''
+                  }`
+                : 'Hover curve to inspect exact (x, f(x)) coordinates'}
+            </span>
+            <span>x ∈ [-{domain}, {domain}]</span>
+          </div>
+        </div>
+
+        {/* Domain Zoom Slider */}
+        <label className="flex items-center gap-3 text-[11.5px]">
+          <span className="text-[var(--muted)] shrink-0">Domain Span</span>
+          <input
+            type="range"
+            min={2}
+            max={20}
+            step={1}
+            value={domain}
+            onChange={(e) => setDomain(Number(e.target.value))}
+            className="flex-1 accent-[var(--accent)]"
+          />
+          <span className="mono text-[var(--fg)] w-14 text-right">±{domain}</span>
         </label>
       </div>
     </div>

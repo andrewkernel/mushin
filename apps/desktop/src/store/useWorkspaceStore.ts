@@ -22,19 +22,71 @@ export const REASONING_EFFORTS: Array<{ id: ReasoningEffort; label: string }> = 
   { id: 'xhigh', label: 'Extra High' },
 ];
 
+const STORAGE_KEY = 'mushin.workspace.v1';
+
+interface PersistedWorkspace {
+  themeId?: string;
+  useSerifHeadings?: boolean;
+  codexModel?: string;
+  codexEffort?: ReasoningEffort;
+  pinnedNoteIds?: string[];
+  notes?: NoteItem[];
+  activeNoteId?: string;
+  openTabIds?: string[];
+}
+
+function loadPersisted(): PersistedWorkspace {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as PersistedWorkspace;
+  } catch {
+    return {};
+  }
+}
+
+function savePersisted(data: PersistedWorkspace) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+const persisted = loadPersisted();
+const initialNotes =
+  Array.isArray(persisted.notes) && persisted.notes.length > 0 ? persisted.notes : SAMPLE_NOTES;
+const initialActiveId =
+  persisted.activeNoteId && initialNotes.some((n) => n.id === persisted.activeNoteId)
+    ? persisted.activeNoteId
+    : initialNotes[0].id;
+const initialTabs =
+  Array.isArray(persisted.openTabIds) && persisted.openTabIds.length > 0
+    ? persisted.openTabIds.filter((id) => initialNotes.some((n) => n.id === id))
+    : [initialActiveId];
+if (!initialTabs.includes(initialActiveId)) {
+  initialTabs.unshift(initialActiveId);
+}
+
 interface WorkspaceState {
   vaultName: string;
   vaultPath: string | null;
   notes: NoteItem[];
   activeNoteId: string;
+  openTabIds: string[];
+  pinnedNoteIds: string[];
   mode: WorkspaceMode;
   themeId: string;
   useSerifHeadings: boolean;
   leftSidebarOpen: boolean;
   rightSidebarOpen: boolean;
+  focusMode: boolean;
   rightTab: RightPanelTab;
   selectedConceptId: string;
   commandPaletteOpen: boolean;
+  shortcutsModalOpen: boolean;
   codexConnected: boolean;
   codexVersion: string;
   codexModel: string;
@@ -45,16 +97,23 @@ interface WorkspaceState {
 
   setMode: (mode: WorkspaceMode) => void;
   setActiveNote: (id: string) => void;
+  closeTab: (id: string) => void;
+  togglePinNote: (id: string) => void;
   updateNoteContent: (id: string, content: string) => void;
+  renameNote: (id: string, newTitle: string) => Promise<void>;
+  deleteNote: (id: string) => Promise<void>;
+  duplicateNote: (id: string) => void;
   createNewNote: (title?: string, folder?: string, content?: string) => void;
   loadLocalVault: (name: string, folderPath: string, notes: NoteItem[]) => void;
   setTheme: (id: string) => void;
   toggleSerifHeadings: () => void;
   toggleLeftSidebar: () => void;
   toggleRightSidebar: () => void;
+  toggleFocusMode: () => void;
   setRightTab: (tab: RightPanelTab) => void;
   setSelectedConcept: (id: string) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setShortcutsModalOpen: (open: boolean) => void;
   setCodexModalOpen: (open: boolean) => void;
   setCodexRuntime: (available: boolean, version: string) => void;
   setCodexModel: (model: string) => void;
@@ -64,42 +123,152 @@ interface WorkspaceState {
   showToast: (msg: string) => void;
 }
 
+function persistSnapshot(state: WorkspaceState) {
+  savePersisted({
+    themeId: state.themeId,
+    useSerifHeadings: state.useSerifHeadings,
+    codexModel: state.codexModel,
+    codexEffort: state.codexEffort,
+    pinnedNoteIds: state.pinnedNoteIds,
+    notes: state.vaultPath ? undefined : state.notes,
+    activeNoteId: state.vaultPath ? undefined : state.activeNoteId,
+    openTabIds: state.vaultPath ? undefined : state.openTabIds,
+  });
+}
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   vaultName: 'MIT-STEM Vault',
   vaultPath: null,
-  notes: SAMPLE_NOTES,
-  activeNoteId: SAMPLE_NOTES[0].id,
+  notes: initialNotes,
+  activeNoteId: initialActiveId,
+  openTabIds: initialTabs,
+  pinnedNoteIds: Array.isArray(persisted.pinnedNoteIds) ? persisted.pinnedNoteIds : [initialNotes[0].id],
   mode: 'editor',
-  themeId: 'linear',
-  useSerifHeadings: true,
+  themeId: persisted.themeId && THEMES.some((t) => t.id === persisted.themeId) ? persisted.themeId : 'linear',
+  useSerifHeadings: persisted.useSerifHeadings ?? true,
   leftSidebarOpen: true,
   rightSidebarOpen: false,
+  focusMode: false,
   rightTab: 'codex',
   selectedConceptId: 'svd',
   commandPaletteOpen: false,
+  shortcutsModalOpen: false,
   codexConnected: true,
   codexVersion: '',
-  codexModel: 'gpt-5.4',
-  codexEffort: 'auto',
+  codexModel: persisted.codexModel || 'gpt-5.4',
+  codexEffort: persisted.codexEffort || 'auto',
   codexModalOpen: false,
   codexPlan: 'ChatGPT Subscription',
   toastMessage: null,
 
   setMode: (mode) => set({ mode }),
-  setActiveNote: (id) => set({ activeNoteId: id, mode: 'editor' }),
+  setActiveNote: (id) => {
+    set((state) => {
+      const openTabIds = state.openTabIds.includes(id)
+        ? state.openTabIds
+        : [...state.openTabIds.slice(-7), id];
+      return { activeNoteId: id, openTabIds, mode: 'editor' };
+    });
+    persistSnapshot(get());
+  },
+  closeTab: (id) => {
+    set((state) => {
+      if (state.openTabIds.length <= 1) return state;
+      const idx = state.openTabIds.indexOf(id);
+      const nextTabs = state.openTabIds.filter((t) => t !== id);
+      const nextActive =
+        state.activeNoteId === id
+          ? nextTabs[Math.max(0, idx - 1)] || nextTabs[0]
+          : state.activeNoteId;
+      return { openTabIds: nextTabs, activeNoteId: nextActive };
+    });
+    persistSnapshot(get());
+  },
+  togglePinNote: (id) => {
+    set((state) => {
+      const exists = state.pinnedNoteIds.includes(id);
+      const pinnedNoteIds = exists
+        ? state.pinnedNoteIds.filter((p) => p !== id)
+        : [id, ...state.pinnedNoteIds];
+      return { pinnedNoteIds };
+    });
+    persistSnapshot(get());
+  },
   updateNoteContent: (id, content) => {
     set((state) => ({
       notes: state.notes.map((n) => (n.id === id ? { ...n, content, updatedAt: 'Just now' } : n)),
     }));
-    const note = get().notes.find((n) => n.id === id);
+    const state = get();
+    const note = state.notes.find((n) => n.id === id);
     if (note?.filePath && window.mushin) {
       window.mushin.writeNoteFile(note.filePath, content).catch(() => {});
+    } else {
+      persistSnapshot(state);
     }
+  },
+  renameNote: async (id, newTitle) => {
+    const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    const state = get();
+    const note = state.notes.find((n) => n.id === id);
+    if (!note) return;
+
+    let nextFilePath = note.filePath;
+    let finalTitle = trimmed;
+
+    if (note.filePath && window.mushin?.renameNoteFile) {
+      const res = await window.mushin.renameNoteFile(note.filePath, trimmed);
+      if (!res.ok) {
+        get().showToast(res.error || 'Could not rename file on disk');
+        return;
+      }
+      nextFilePath = res.filePath || note.filePath;
+      finalTitle = res.title || trimmed;
+    }
+
+    set((s) => ({
+      notes: s.notes.map((n) =>
+        n.id === id ? { ...n, title: finalTitle, filePath: nextFilePath, updatedAt: 'Just now' } : n
+      ),
+    }));
+    persistSnapshot(get());
+    get().showToast(`Renamed to "${finalTitle}"`);
+  },
+  deleteNote: async (id) => {
+    const state = get();
+    if (state.notes.length <= 1) {
+      get().showToast('Cannot delete the last remaining note');
+      return;
+    }
+    const note = state.notes.find((n) => n.id === id);
+    if (note?.filePath && window.mushin?.deleteNoteFile) {
+      await window.mushin.deleteNoteFile(note.filePath).catch(() => {});
+    }
+    set((s) => {
+      const nextNotes = s.notes.filter((n) => n.id !== id);
+      const nextTabs = s.openTabIds.filter((t) => t !== id);
+      const nextActive =
+        s.activeNoteId === id ? nextTabs[0] || nextNotes[0].id : s.activeNoteId;
+      const ensuredTabs = nextTabs.length > 0 ? nextTabs : [nextActive];
+      return {
+        notes: nextNotes,
+        openTabIds: ensuredTabs,
+        activeNoteId: nextActive,
+        pinnedNoteIds: s.pinnedNoteIds.filter((p) => p !== id),
+      };
+    });
+    persistSnapshot(get());
+    get().showToast('Deleted note');
+  },
+  duplicateNote: (id) => {
+    const note = get().notes.find((n) => n.id === id);
+    if (!note) return;
+    get().createNewNote(`${note.title} (Copy)`, note.folder, note.content);
   },
   createNewNote: (
     title = 'Untitled Note',
     folder = 'Inbox',
-    content = '# Untitled Note\n\nTry typing x^2+4, sqrt(x+1), or 1/2 — a live math preview will pop up above your text. Press Space to accept, or ↓ to switch to x^(2+4).'
+    content = '# Untitled Note\n\nTry typing `x^2+4`, `sqrt(x+1)`, or `/plot` for an interactive function plotter. Press **⌘M** on any math phrase for AI interpretation.'
   ) => {
     const id = `note-${Date.now()}`;
     const newNote: NoteItem = {
@@ -110,11 +279,27 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       content,
       backlinks: [],
     };
+    const vaultPath = get().vaultPath;
     set((state) => ({
       notes: [newNote, ...state.notes],
       activeNoteId: id,
+      openTabIds: [...state.openTabIds.slice(-7), id],
       mode: 'editor',
     }));
+
+    if (vaultPath && window.mushin?.createNoteFile) {
+      window.mushin.createNoteFile(vaultPath, folder, title, content).then((res) => {
+        if (res.ok && res.filePath) {
+          set((s) => ({
+            notes: s.notes.map((n) =>
+              n.id === id ? { ...n, filePath: res.filePath, title: res.title || n.title } : n
+            ),
+          }));
+        }
+      });
+    } else {
+      persistSnapshot(get());
+    }
   },
   loadLocalVault: (name, folderPath, notes) => {
     if (notes.length === 0) return;
@@ -123,6 +308,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       vaultPath: folderPath,
       notes,
       activeNoteId: notes[0].id,
+      openTabIds: [notes[0].id],
       mode: 'editor',
     });
   },
@@ -130,18 +316,38 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const found: ThemeDefinition = THEMES.find((t) => t.id === id) || THEMES[0];
     applyThemeTokens(found);
     set({ themeId: found.id });
+    persistSnapshot(get());
   },
-  toggleSerifHeadings: () => set((s) => ({ useSerifHeadings: !s.useSerifHeadings })),
-  toggleLeftSidebar: () => set((s) => ({ leftSidebarOpen: !s.leftSidebarOpen })),
-  toggleRightSidebar: () => set((s) => ({ rightSidebarOpen: !s.rightSidebarOpen })),
-  setRightTab: (tab) => set({ rightTab: tab, rightSidebarOpen: true }),
+  toggleSerifHeadings: () => {
+    set((s) => ({ useSerifHeadings: !s.useSerifHeadings }));
+    persistSnapshot(get());
+  },
+  toggleLeftSidebar: () => set((s) => ({ leftSidebarOpen: !s.leftSidebarOpen, focusMode: false })),
+  toggleRightSidebar: () => set((s) => ({ rightSidebarOpen: !s.rightSidebarOpen, focusMode: false })),
+  toggleFocusMode: () =>
+    set((s) => {
+      const next = !s.focusMode;
+      return {
+        focusMode: next,
+        leftSidebarOpen: !next,
+        rightSidebarOpen: false,
+      };
+    }),
+  setRightTab: (tab) => set({ rightTab: tab, rightSidebarOpen: true, focusMode: false }),
   setSelectedConcept: (id) => set({ selectedConceptId: id }),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+  setShortcutsModalOpen: (open) => set({ shortcutsModalOpen: open }),
   setCodexModalOpen: (open) => set({ codexModalOpen: open }),
   setCodexRuntime: (available, version) =>
     set({ codexConnected: available, codexVersion: version }),
-  setCodexModel: (codexModel) => set({ codexModel }),
-  setCodexEffort: (codexEffort) => set({ codexEffort }),
+  setCodexModel: (codexModel) => {
+    set({ codexModel });
+    persistSnapshot(get());
+  },
+  setCodexEffort: (codexEffort) => {
+    set({ codexEffort });
+    persistSnapshot(get());
+  },
   connectCodex: (plan) => set({ codexConnected: true, codexPlan: plan, codexModalOpen: false }),
   disconnectCodex: () => set({ codexConnected: false, codexModalOpen: false }),
   showToast: (msg) => {

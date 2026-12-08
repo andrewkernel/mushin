@@ -132,6 +132,45 @@ ipcMain.handle('vault:write-file', async (_evt, filePath: string, content: strin
   return { ok: true };
 });
 
+ipcMain.handle(
+  'vault:create-file',
+  async (_evt, vaultPath: string, folder: string, title: string, content: string) => {
+    if (!vaultPath || !title.trim()) return { ok: false };
+    const safeTitle = title.replace(/[/\\:*?"<>|]/g, '-').trim() || 'Untitled';
+    const targetDir =
+      folder && folder !== 'Vault Root' && folder !== 'Inbox'
+        ? path.resolve(vaultPath, folder)
+        : path.resolve(vaultPath);
+    if (!targetDir.startsWith(path.resolve(vaultPath))) return { ok: false };
+    await fs.mkdir(targetDir, { recursive: true });
+    let filePath = path.join(targetDir, `${safeTitle}.md`);
+    let counter = 1;
+    while (fsSync.existsSync(filePath)) {
+      filePath = path.join(targetDir, `${safeTitle} ${counter++}.md`);
+    }
+    await fs.writeFile(filePath, content, 'utf8');
+    return { ok: true, filePath, title: path.basename(filePath, '.md') };
+  }
+);
+
+ipcMain.handle('vault:rename-file', async (_evt, oldFilePath: string, newTitle: string) => {
+  if (!oldFilePath || !oldFilePath.endsWith('.md') || !newTitle.trim()) return { ok: false };
+  const safeTitle = newTitle.replace(/[/\\:*?"<>|]/g, '-').trim();
+  if (!safeTitle) return { ok: false };
+  const dir = path.dirname(oldFilePath);
+  const newFilePath = path.join(dir, `${safeTitle}.md`);
+  if (newFilePath === oldFilePath) return { ok: true, filePath: oldFilePath, title: safeTitle };
+  if (fsSync.existsSync(newFilePath)) return { ok: false, error: 'A note with that name already exists.' };
+  await fs.rename(oldFilePath, newFilePath);
+  return { ok: true, filePath: newFilePath, title: safeTitle };
+});
+
+ipcMain.handle('vault:delete-file', async (_evt, filePath: string) => {
+  if (!filePath || !filePath.endsWith('.md')) return { ok: false };
+  await fs.unlink(filePath);
+  return { ok: true };
+});
+
 ipcMain.handle('export:portable-html', async (_evt, suggestedName: string, htmlContent: string) => {
   if (!mainWindow) return { ok: false };
   const result = await dialog.showSaveDialog(mainWindow, {

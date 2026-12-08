@@ -9,6 +9,7 @@
     "dev:renderer": "vite",
     "build:electron": "node scripts/build-electron.mjs",
     "build": "tsc --noEmit && vite build && pnpm build:electron",
+    "test": "node --test scripts/run-tests.mjs",
     "start": "pnpm build && electron ."
   },
   "dependencies": {

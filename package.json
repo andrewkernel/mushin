@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "pnpm --filter @mushin/desktop dev",
     "build": "pnpm --filter @mushin/desktop build",
+    "test": "pnpm --filter @mushin/desktop test",
     "start": "pnpm --filter @mushin/desktop start"
   }
 }
