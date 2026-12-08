@@ -18,6 +18,14 @@ import {
   type PracticeQuestionItem,
 } from '../lib/practiceStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import {
+  extractFlashcardsFromNotes,
+  loadSavedSrsState,
+  persistSrsCard,
+  scheduleSm2,
+  type Flashcard,
+  type ReviewGrade,
+} from '../lib/spacedRepetition';
 import { MathBlock } from './MathText';
 
 const InlineMathText: React.FC<{ text: string }> = ({ text }) => {
@@ -62,6 +70,32 @@ export const PracticeView: React.FC = () => {
     }
     return [];
   }, [storedEntry, activeNote]);
+
+  const [studyTab, setStudyTab] = useState<'quiz' | 'flashcards'>('quiz');
+  const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
+  const [cardIdx, setCardIdx] = useState(0);
+  const [cardFlipped, setCardFlipped] = useState(false);
+
+  useEffect(() => {
+    const saved = loadSavedSrsState();
+    const extracted = extractFlashcardsFromNotes(notes).map((c) =>
+      saved[c.id] ? { ...c, ...saved[c.id] } : c
+    );
+    setFlashcards(extracted);
+    setCardIdx(0);
+    setCardFlipped(false);
+  }, [notes]);
+
+  const gradeFlashcard = (grade: ReviewGrade) => {
+    const cur = flashcards[cardIdx];
+    if (!cur) return;
+    const updated = scheduleSm2(cur, grade);
+    persistSrsCard(updated);
+    setFlashcards((list) => list.map((c) => (c.id === updated.id ? updated : c)));
+    setCardFlipped(false);
+    setCardIdx((i) => (i + 1) % Math.max(1, flashcards.length));
+    showToast(`Scheduled next review in ${updated.intervalDays}d (EF ${updated.easeFactor})`);
+  };
 
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -163,7 +197,27 @@ export const PracticeView: React.FC = () => {
           </button>
 
           <div className="flex items-center gap-2">
-            {storedEntry && (
+            <div className="inline-flex rounded-[7px] border border-[var(--border)] bg-[var(--rail)] p-0.5 text-[11.5px]">
+              <button
+                onClick={() => setStudyTab('quiz')}
+                className={`px-2.5 py-1 rounded-[5px] ${
+                  studyTab === 'quiz' ? 'bg-[var(--surface-elevated)] text-[var(--fg)] fw-510' : 'text-[var(--muted)]'
+                }`}
+              >
+                Practice Quiz
+              </button>
+              <button
+                onClick={() => setStudyTab('flashcards')}
+                className={`px-2.5 py-1 rounded-[5px] ${
+                  studyTab === 'flashcards'
+                    ? 'bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                    : 'text-[var(--muted)]'
+                }`}
+              >
+                Flashcards ({flashcards.length})
+              </button>
+            </div>
+            {storedEntry && studyTab === 'quiz' && (
               <span className="mono text-[10.5px] px-2 py-1 rounded-[5px] border border-[var(--border-soft)] bg-[var(--surface)] text-[var(--muted)]">
                 {storedEntry.source === 'codex'
                   ? `Codex · ${storedEntry.modelUsed || codexModel}`
@@ -186,7 +240,80 @@ export const PracticeView: React.FC = () => {
           </div>
         </div>
 
-        {/* Title & Score Header */}
+        {/* SM-2 Flashcards Mode */}
+        {studyTab === 'flashcards' && (
+          <div className="space-y-4">
+            {flashcards.length === 0 ? (
+              <div className="shell-outer">
+                <div className="shell-inner p-6 text-center text-[13px] text-[var(--muted)]">
+                  Add equations (`$$...$$`) or section headings (`## ...`) to your notes to automatically generate SM-2 flashcards.
+                </div>
+              </div>
+            ) : (
+              (() => {
+                const card = flashcards[Math.min(cardIdx, flashcards.length - 1)];
+                return (
+                  <div className="shell-outer">
+                    <div className="flex items-center justify-between px-3.5 py-2 text-[11.5px]">
+                      <span className="fw-510 text-[var(--fg)]">{card.sourceNote}</span>
+                      <span className="mono text-[var(--muted)]">
+                        Card {cardIdx + 1} / {flashcards.length} · EF {card.easeFactor} · Interval {card.intervalDays}d
+                      </span>
+                    </div>
+                    <div className="shell-inner p-6 space-y-5">
+                      <div className="text-[15.5px] leading-relaxed text-[var(--fg)] fw-510">
+                        {card.front}
+                      </div>
+
+                      {!cardFlipped ? (
+                        <button
+                          onClick={() => setCardFlipped(true)}
+                          className="btn-tactile w-full py-2.5 rounded-[7px] text-[13px] fw-510"
+                          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                        >
+                          Reveal Answer
+                        </button>
+                      ) : (
+                        <div className="space-y-4 pt-3 border-t border-[var(--border-soft)]">
+                          {card.latex && (
+                            <div className="rounded-md border border-[var(--border-soft)] bg-[var(--bg)] px-4 py-4 text-center">
+                              <MathBlock latex={card.latex} display />
+                            </div>
+                          )}
+                          <p className="text-[14px] leading-relaxed text-[var(--fg-2)]">{card.back}</p>
+
+                          <div className="grid grid-cols-4 gap-2 pt-2">
+                            {(
+                              [
+                                { g: 1 as ReviewGrade, label: 'Again', sub: '1d' },
+                                { g: 3 as ReviewGrade, label: 'Hard', sub: 'Shorter' },
+                                { g: 4 as ReviewGrade, label: 'Good', sub: 'SM-2' },
+                                { g: 5 as ReviewGrade, label: 'Easy', sub: 'Longer' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.g}
+                                onClick={() => gradeFlashcard(opt.g)}
+                                className="btn-quiet py-2 px-2 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-center"
+                              >
+                                <div className="text-[12.5px] fw-510 text-[var(--fg)]">{opt.label}</div>
+                                <div className="mono text-[10.5px] text-[var(--muted)]">{opt.sub}</div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()
+            )}
+          </div>
+        )}
+
+        {/* Title & Score Header (Quiz Mode) */}
+        {studyTab === 'quiz' && (
+        <>
         <div className="flex items-end justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-[22px] tracking-[-0.02em] font-semibold text-[var(--fg)]">
@@ -455,6 +582,8 @@ export const PracticeView: React.FC = () => {
             )}
           </>
         ) : null}
+        </>
+        )}
       </div>
     </div>
   );

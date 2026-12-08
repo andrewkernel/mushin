@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { compileMathFn } from '../lib/mathEval';
+import { parseDiagramDsl } from '../lib/diagramParser';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -478,6 +479,174 @@ export const FunctionPlotArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
           />
           <span className="mono text-[var(--fg)] w-14 text-right">±{domain}</span>
         </label>
+      </div>
+    </div>
+  );
+};
+
+const DIAGRAM_PRESETS = [
+  {
+    label: 'Audio Pipeline',
+    dsl: `Mic Capture -> DeepFilterNet -> Silero VAD -> whisper.cpp\nwhisper.cpp -[timestamps]-> Structured Notes\nStructured Notes -> Knowledge Graph`,
+  },
+  {
+    label: 'SVD & ML',
+    dsl: `Matrix A -[factorize]-> U Sigma V^T\nU Sigma V^T -> Low-Rank A_k\nLow-Rank A_k -> PCA\nLow-Rank A_k -> LoRA Weights`,
+  },
+  {
+    label: 'Training Loop',
+    dsl: `Input Batch -> Forward Pass -> Loss L\nLoss L -[grad]-> Backprop -> Optimizer Step`,
+  },
+];
+
+export const DiagramArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [dsl, setDsl] = useState(DIAGRAM_PRESETS[0].dsl);
+  const [editingDsl, setEditingDsl] = useState(false);
+
+  const parsed = useMemo(() => parseDiagramDsl(dsl), [dsl]);
+
+  const maxCol = Math.max(0, ...parsed.nodes.map((n) => n.col));
+  const maxRow = Math.max(0, ...parsed.nodes.map((n) => n.row));
+  const nodeW = 132;
+  const nodeH = 38;
+  const gapX = 56;
+  const gapY = 26;
+  const pad = 20;
+  const svgW = Math.max(460, pad * 2 + (maxCol + 1) * nodeW + maxCol * gapX);
+  const svgH = Math.max(150, pad * 2 + (maxRow + 1) * nodeH + maxRow * gapY);
+
+  const posMap = useMemo(() => {
+    const map = new Map<string, { x: number; y: number }>();
+    parsed.nodes.forEach((n) => {
+      map.set(n.id, {
+        x: pad + n.col * (nodeW + gapX),
+        y: pad + n.row * (nodeH + gapY),
+      });
+    });
+    return map;
+  }, [parsed.nodes]);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">Flowchart &amp; Concept Diagram</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            {parsed.nodes.length} nodes · {parsed.edges.length} edges
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {DIAGRAM_PRESETS.map((p) => (
+            <button
+              key={p.label}
+              onClick={() => setDsl(p.dsl)}
+              className="btn-quiet px-2 py-0.5 rounded text-[11px] border border-[var(--border-soft)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]"
+            >
+              {p.label}
+            </button>
+          ))}
+          <button
+            onClick={() => setEditingDsl((e) => !e)}
+            className="btn-quiet px-2 py-0.5 rounded text-[11px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+          >
+            {editingDsl ? 'Hide DSL' : 'Edit DSL'}
+          </button>
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-4 space-y-3">
+        <div className="rounded-md border border-[var(--border-soft)] bg-[var(--bg)] p-2 overflow-x-auto">
+          <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full min-w-[440px]" style={{ height: Math.min(280, svgH) }}>
+            <defs>
+              <marker id="mushin-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
+              </marker>
+            </defs>
+
+            {parsed.edges.map((e, idx) => {
+              const a = posMap.get(e.from);
+              const b = posMap.get(e.to);
+              if (!a || !b) return null;
+              const x1 = a.x + nodeW;
+              const y1 = a.y + nodeH / 2;
+              const x2 = b.x - 4;
+              const y2 = b.y + nodeH / 2;
+              const cx = (x1 + x2) / 2;
+              return (
+                <g key={idx}>
+                  <path
+                    d={`M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`}
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth="1.5"
+                    strokeOpacity="0.8"
+                    markerEnd="url(#mushin-arrow)"
+                  />
+                  {e.label && (
+                    <text
+                      x={cx}
+                      y={(y1 + y2) / 2 - 5}
+                      textAnchor="middle"
+                      fill="var(--muted)"
+                      fontSize="10"
+                      fontFamily="ui-monospace, monospace"
+                    >
+                      {e.label}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+            {parsed.nodes.map((n) => {
+              const p = posMap.get(n.id);
+              if (!p) return null;
+              return (
+                <g key={n.id} transform={`translate(${p.x}, ${p.y})`}>
+                  <rect
+                    width={nodeW}
+                    height={nodeH}
+                    rx="7"
+                    fill="var(--surface)"
+                    stroke="var(--border)"
+                    strokeWidth="1"
+                  />
+                  <text
+                    x={nodeW / 2}
+                    y={nodeH / 2 + 4}
+                    textAnchor="middle"
+                    fill="var(--fg)"
+                    fontSize="11.5"
+                    fontWeight="500"
+                    fontFamily="-apple-system, Inter, sans-serif"
+                  >
+                    {n.label.length > 17 ? `${n.label.slice(0, 16)}…` : n.label}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        {editingDsl && (
+          <textarea
+            value={dsl}
+            onChange={(e) => setDsl(e.target.value)}
+            rows={4}
+            spellCheck={false}
+            placeholder="A -> B -[label]-> C"
+            className="w-full p-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] mono text-[12px] text-[var(--fg)] outline-none resize-y select-text"
+          />
+        )}
       </div>
     </div>
   );

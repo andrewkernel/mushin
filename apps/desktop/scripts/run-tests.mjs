@@ -26,6 +26,9 @@ const sampleVault = await loadTsModule('src/data/sampleVault.ts');
 const themes = await loadTsModule('src/lib/themes.ts');
 const exportHtml = await loadTsModule('src/lib/exportHtml.ts');
 const themeCustomizer = await loadTsModule('src/lib/themeCustomizer.ts');
+const diagramParser = await loadTsModule('src/lib/diagramParser.ts');
+const spacedRepetition = await loadTsModule('src/lib/spacedRepetition.ts');
+const versionHistory = await loadTsModule('src/lib/versionHistory.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -120,4 +123,33 @@ test('themeCustomizer: strips external CSS imports/URLs and round-trips portable
   assert.equal(parsed.pkg.baseThemeId, 'linear');
   assert.equal(parsed.pkg.customizations.accentOverride, '#38bdf8');
   assert.equal(parsed.pkg.customizations.editorFontSize, 16);
+});
+
+test('diagramParser: parses chained arrows and edge labels into layered layout', () => {
+  const d = diagramParser.parseDiagramDsl('Capture -> Enhance -[clean]-> Transcribe -> Notes');
+  assert.equal(d.nodes.length, 4);
+  assert.equal(d.edges.length, 3);
+  assert.equal(d.edges[1].label, 'clean');
+  assert.ok(d.nodes[3].col > d.nodes[0].col);
+});
+
+test('spacedRepetition: schedules SM-2 intervals and extracts flashcards from notes', () => {
+  const cards = spacedRepetition.extractFlashcardsFromNotes(sampleVault.SAMPLE_NOTES);
+  assert.ok(cards.length >= 4, 'Expected flashcards extracted from sample notes');
+  const first = cards[0];
+  const r1 = spacedRepetition.scheduleSm2(first, 4, 1000);
+  assert.equal(r1.repetitions, 1);
+  assert.equal(r1.intervalDays, 1);
+  const r2 = spacedRepetition.scheduleSm2(r1, 4, 2000);
+  assert.equal(r2.repetitions, 2);
+  assert.equal(r2.intervalDays, 6);
+  const lapse = spacedRepetition.scheduleSm2(r2, 1, 3000);
+  assert.equal(lapse.repetitions, 0);
+  assert.equal(lapse.intervalDays, 1);
+});
+
+test('versionHistory: computes added and removed line deltas accurately', () => {
+  const delta = versionHistory.computeLineDelta('line A\nline B', 'line A\nline C\nline D');
+  assert.equal(delta.added, 2);
+  assert.equal(delta.removed, 1);
 });

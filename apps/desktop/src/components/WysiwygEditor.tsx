@@ -36,7 +36,7 @@ import {
   type MathSuggestion,
 } from '../lib/mathParser';
 import { MathBlock } from './MathText';
-import { FunctionPlotArtifact, ProjectileArtifact, SvdArtifact } from './Artifacts';
+import { DiagramArtifact, FunctionPlotArtifact, ProjectileArtifact, SvdArtifact } from './Artifacts';
 
 /* -------------------------------------------------------------------------- */
 /*  Markdown <-> TipTap JSON Round-Trip Conversion                            */
@@ -119,12 +119,12 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
-        attrs: { artifactType: artifactMatch[1].toLowerCase() as 'projectile' | 'svd' | 'plot' },
+        attrs: { artifactType: artifactMatch[1].toLowerCase() as 'projectile' | 'svd' | 'plot' | 'diagram' },
       });
       i++;
       continue;
@@ -342,7 +342,9 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
             ? 'svd'
             : block.attrs?.artifactType === 'plot'
               ? 'plot'
-              : 'projectile';
+              : block.attrs?.artifactType === 'diagram'
+                ? 'diagram'
+                : 'projectile';
         out.push(`:::artifact ${kind}`);
         break;
       }
@@ -446,6 +448,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     description: 'Monospace fenced code snippet',
     keywords: ['code', 'snippet', 'pre', 'script'],
     icon: <Code2 className="w-4 h-4" />,
+  },
+  {
+    id: 'diagram',
+    command: '/diagram',
+    title: 'Flowchart Diagram',
+    description: 'Editable SVG concept flowchart (A -> B -> C)',
+    keywords: ['diagram', 'flowchart', 'architecture', 'flow', 'graph', 'artifact'],
+    icon: <SlidersHorizontal className="w-4 h-4" />,
   },
   {
     id: 'plot',
@@ -574,7 +584,9 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
       ? 'svd'
       : node.attrs.artifactType === 'plot'
         ? 'plot'
-        : 'projectile';
+        : node.attrs.artifactType === 'diagram'
+          ? 'diagram'
+          : 'projectile';
   const callbacksRef = extension.options.callbacksRef as React.MutableRefObject<EditorCallbacks>;
 
   return (
@@ -583,6 +595,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <SvdArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : artifactType === 'plot' ? (
         <FunctionPlotArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : artifactType === 'diagram' ? (
+        <DiagramArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1274,6 +1288,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       }
       case 'code': {
         ed.chain().focus().setCodeBlock().run();
+        break;
+      }
+      case 'diagram': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'diagram' } },
+            { type: 'paragraph' },
+          ])
+          .run();
         break;
       }
       case 'plot': {

@@ -1,7 +1,26 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Code2, FileText, Loader2, Network, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Code2,
+  Columns2,
+  FileText,
+  History,
+  Loader2,
+  Network,
+  Play,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { THEMES } from '../lib/themes';
+import {
+  computeLineDelta,
+  listSnapshots,
+  saveSnapshot,
+  type NoteSnapshot,
+} from '../lib/versionHistory';
 import {
   convertExpressionToLatex,
   detectMathAtCursor,
@@ -9,7 +28,7 @@ import {
   type MathMatch,
   type MathSuggestion,
 } from '../lib/mathParser';
-import { MathBlock } from './MathText';
+import { MarkdownMathRenderer, MathBlock } from './MathText';
 import { ProjectileArtifact, SvdArtifact } from './Artifacts';
 import {
   WysiwygEditor,
@@ -134,6 +153,9 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   } = useWorkspaceStore();
 
   const [viewMode, setViewMode] = useState<EditorViewMode>('rich');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [snapshots, setSnapshots] = useState<NoteSnapshot[]>([]);
+  const [splitNoteId, setSplitNoteId] = useState<string | null>(null);
 
   // Markdown-mode Smart Math + AI Interpret state
   const [cursorPos, setCursorPos] = useState(0);
@@ -149,6 +171,25 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
 
   const note = notes.find((n) => n.id === activeNoteId) || notes[0];
   const theme = THEMES.find((t) => t.id === themeId) || THEMES[0];
+  const splitNote = useMemo(
+    () => (splitNoteId ? notes.find((n) => n.id === splitNoteId) || null : null),
+    [splitNoteId, notes]
+  );
+
+  // Refresh version history when active note changes & auto-snapshot quietly after edits
+  useEffect(() => {
+    if (!note) return;
+    setSnapshots(listSnapshots(note.id));
+  }, [note?.id]);
+
+  useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => {
+      const res = saveSnapshot(note.id, note.content, 'Auto-snapshot');
+      if (res.saved) setSnapshots(res.list);
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [note?.id, note?.content]);
 
   const handleContentChange = useCallback(
     (nextMarkdown: string) => {
@@ -453,6 +494,40 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
             <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
             <span>Ask Codex</span>
           </button>
+          <button
+            onClick={() => {
+              if (splitNoteId) {
+                setSplitNoteId(null);
+              } else {
+                const other = notes.find((n) => n.id !== note.id) || note;
+                setSplitNoteId(other.id);
+              }
+            }}
+            title="Pin a reference note side-by-side"
+            className={`btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
+              splitNoteId
+                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
+          >
+            <Columns2 className="w-3.5 h-3.5" />
+            <span>Split</span>
+          </button>
+          <button
+            onClick={() => {
+              setSnapshots(listSnapshots(note.id));
+              setHistoryOpen((o) => !o);
+            }}
+            title="Local Version History"
+            className={`btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
+              historyOpen
+                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>History</span>
+          </button>
         </div>
 
         {/* Clean Rich | Markdown Toggle */}
@@ -479,8 +554,10 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
         </div>
       </div>
 
-      {/* Main Editor Stage */}
-      {viewMode === 'rich' ? (
+      {/* Main Editor Stage (+ Optional Side-by-Side Split Reference & Version History Drawer) */}
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
+        <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+          {viewMode === 'rich' ? (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           <div className="flex-1 min-h-0 overflow-y-auto px-8 sm:px-14 py-9 select-text">
             <div
@@ -744,6 +821,115 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
           </div>
         </div>
       )}
+        </div>
+
+        {/* Optional Side-by-Side Split Reference Note */}
+        {splitNote && (
+          <aside className="w-[44%] min-w-[300px] max-w-[540px] shrink-0 border-l border-[var(--border)] bg-[var(--rail)] flex flex-col overflow-hidden">
+            <div className="h-9 px-3 border-b border-[var(--border-soft)] flex items-center justify-between gap-2 shrink-0 text-[12px]">
+              <select
+                value={splitNote.id}
+                onChange={(e) => setSplitNoteId(e.target.value)}
+                aria-label="Reference note"
+                className="flex-1 min-w-0 h-7 px-2 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] text-[12px] text-[var(--fg)] outline-none"
+              >
+                {notes.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.folder} / {n.title}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={() => setSplitNoteId(null)}
+                title="Close split view"
+                className="btn-quiet p-1 rounded text-[var(--muted)] hover:text-[var(--fg)]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-6 py-6 select-text">
+              <MarkdownMathRenderer
+                content={splitNote.content}
+                useSerifHeadings={useSerifHeadings}
+                monoHeadings={theme.monoHeadings}
+              />
+            </div>
+          </aside>
+        )}
+
+        {/* Local Version History Drawer */}
+        {historyOpen && (
+          <aside className="w-[272px] shrink-0 border-l border-[var(--border)] bg-[var(--rail)] flex flex-col overflow-hidden text-[12px]">
+            <div className="h-10 px-3 border-b border-[var(--border-soft)] flex items-center justify-between shrink-0">
+              <span className="fw-510 text-[var(--fg)]">Version History</span>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => {
+                    const res = saveSnapshot(note.id, note.content, 'Manual snapshot');
+                    setSnapshots(res.list);
+                    showToast(res.saved ? 'Saved local snapshot' : 'No changes since last snapshot');
+                  }}
+                  className="btn-quiet px-2 py-1 rounded-[5px] border border-[var(--border)] bg-[var(--surface)] text-[11px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center gap-1"
+                >
+                  <Save className="w-3 h-3" />
+                  <span>Save</span>
+                </button>
+                <button
+                  onClick={() => setHistoryOpen(false)}
+                  className="p-1 text-[var(--muted)] hover:text-[var(--fg)]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+              {snapshots.length === 0 ? (
+                <div className="p-4 text-center text-[11.5px] text-[var(--muted)]">
+                  No snapshots yet. Click <strong>Save</strong> or keep writing—auto-snapshots run locally.
+                </div>
+              ) : (
+                snapshots.map((snap) => {
+                  const delta = computeLineDelta(snap.content, note.content);
+                  const timeStr = new Date(snap.timestamp).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+                  return (
+                    <div
+                      key={snap.id}
+                      className="p-2.5 rounded-[7px] border border-[var(--border-soft)] bg-[var(--surface)] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="fw-510 text-[var(--fg)] text-[11.5px]">{snap.label}</span>
+                        <span className="mono text-[10.5px] text-[var(--meta)]">{timeStr}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10.5px] mono text-[var(--muted)]">
+                        <span>{snap.wordCount} words</span>
+                        <span>
+                          +{delta.added} / -{delta.removed} vs now
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => {
+                          saveSnapshot(note.id, note.content, 'Before restore');
+                          updateNoteContent(note.id, snap.content);
+                          setSnapshots(listSnapshots(note.id));
+                          showToast(`Restored snapshot from ${timeStr}`);
+                        }}
+                        className="btn-quiet w-full mt-1 py-1 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] text-[11px] text-[var(--fg-2)] hover:text-[var(--fg)] flex items-center justify-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Restore Snapshot</span>
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
     </div>
   );
 };
