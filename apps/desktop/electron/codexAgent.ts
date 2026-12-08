@@ -66,6 +66,7 @@ export interface CodexGeneratePracticePayload {
   model?: string;
   effort?: EffortInput;
   count?: number;
+  customPrompt?: string;
 }
 
 export interface GeneratedPracticeQuestion {
@@ -2608,16 +2609,29 @@ export function registerCodexAgentIpc(
       const startedAt = Date.now();
       const count = Math.min(5, Math.max(3, payload.count || 4));
       const requestId = `practice-${Date.now()}`;
-      const resolvedEffort = resolveReasoningEffort(payload.effort, payload.noteTitle, 'practice');
+      const customFocus = payload.customPrompt?.trim().slice(0, 600);
+      const resolvedEffort = resolveReasoningEffort(
+        payload.effort,
+        customFocus ? `${payload.noteTitle} ${customFocus}` : payload.noteTitle,
+        'practice'
+      );
       const noteSlice =
         payload.noteContent.length <= 3600
           ? payload.noteContent
-          : sliceRelevantNoteContext(payload.noteTitle, payload.noteContent, payload.noteTitle, 3600);
+          : sliceRelevantNoteContext(
+              payload.noteTitle,
+              payload.noteContent,
+              customFocus ? `${payload.noteTitle} ${customFocus}` : payload.noteTitle,
+              3600
+            );
 
       const prompt = [
         `Generate an on-demand STEM practice problem set grounded strictly in this note.`,
         `Return ONLY valid JSON — no markdown fences, no commentary.`,
         `Schema: {"questions":[{"concept":"...","difficulty":"Core"|"Applied"|"Synthesis","prompt":"...","latex":"optional KaTeX without $$","options":["A","B","C","D"],"correctIndex":0,"hint":"...","explanation":"...","verificationSteps":["Step 1","Step 2"]}]}`,
+        ...(customFocus
+          ? [`User Custom Focus & Specific Instructions (prioritize these): ${customFocus}`]
+          : []),
         `Generate ${count} verified questions from:`,
         `Title: ${payload.noteTitle}`,
         `---`,

@@ -30,6 +30,7 @@ const diagramParser = await loadTsModule('src/lib/diagramParser.ts');
 const spacedRepetition = await loadTsModule('src/lib/spacedRepetition.ts');
 const versionHistory = await loadTsModule('src/lib/versionHistory.ts');
 const outline = await loadTsModule('src/lib/outline.ts');
+const studioPrompt = await loadTsModule('src/lib/studioPrompt.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -172,4 +173,31 @@ test('outline: extracts headings and ignores headings inside fenced code blocks'
   assert.equal(h[1].text, 'Eigenvalues');
   assert.equal(h[2].text, 'Spectral Theorem');
   assert.equal(h[2].level, 3);
+});
+
+test('studioPrompt: preserves default prompt when omitted and appends custom focus when provided', () => {
+  const defaultPrompt = studioPrompt.buildStudioReportPrompt('report');
+  assert.equal(defaultPrompt, studioPrompt.REPORT_PROMPTS.report.instruction);
+  assert.equal(studioPrompt.buildStudioReportPrompt('report', '   '), defaultPrompt);
+
+  const customPrompt = studioPrompt.buildStudioReportPrompt(
+    'study-guide',
+    '  Focus on   matrix proofs & edge cases  '
+  );
+  assert.ok(customPrompt.includes(studioPrompt.REPORT_PROMPTS['study-guide'].instruction));
+  assert.ok(customPrompt.includes('User Custom Focus & Specific Instructions'));
+  assert.ok(customPrompt.includes('Focus on matrix proofs & edge cases'));
+
+  const fallbackDefault = studioPrompt.buildFallbackReportMarkdown(
+    { title: 'SVD', folder: 'Math', content: '# SVD\n\n$$A = U\\Sigma V^T$$' },
+    'briefing'
+  );
+  assert.ok(!fallbackDefault.includes('Custom Focus:'));
+
+  const fallbackCustom = studioPrompt.buildFallbackReportMarkdown(
+    { title: 'SVD', folder: 'Math', content: '# SVD\n\n$$A = U\\Sigma V^T$$' },
+    'briefing',
+    'Explain geometric rotation vs scaling'
+  );
+  assert.ok(fallbackCustom.includes('> **Custom Focus:** Explain geometric rotation vs scaling'));
 });

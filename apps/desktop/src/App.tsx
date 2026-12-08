@@ -28,6 +28,7 @@ import { applyThemeCustomizations } from './lib/themeCustomizer';
 import { buildPortableHtml } from './lib/exportHtml';
 import { searchVaultNotes, type VaultSearchHit } from './lib/vaultGraph';
 import { useStudioStore } from './lib/studioStore';
+import { STUDIO_FOCUS_PRESETS } from './lib/studioPrompt';
 import { useWorkspaceStore, type WorkspaceMode } from './store/useWorkspaceStore';
 import { MushinLogo } from './components/MushinLogo';
 import { EditorView } from './components/EditorView';
@@ -110,6 +111,7 @@ export const App: React.FC = () => {
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [studioPrompt, setStudioPrompt] = useState('');
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -803,7 +805,7 @@ export const App: React.FC = () => {
               </button>
 
               {jobsPopoverOpen && (
-                <div className="absolute right-0 mt-2 w-[340px] z-40 shell-outer shadow-2xl">
+                <div className="absolute right-0 mt-2 w-[368px] z-40 shell-outer shadow-2xl">
                   <div className="flex items-center justify-between px-3 py-2 text-[12px]">
                     <span className="fw-510 text-[var(--fg)]">Background Studio</span>
                     <button
@@ -815,34 +817,99 @@ export const App: React.FC = () => {
                   </div>
                   <div className="shell-inner p-3 space-y-3">
                     {activeNote && (
-                      <div className="space-y-1.5">
+                      <div className="space-y-2.5">
                         <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
-                          Generate in Background · {activeNote.title.slice(0, 24)}
+                          Generate in Background · {activeNote.title.slice(0, 26)}
                         </div>
+
+                        {/* Optional NotebookLM-style custom focus prompt */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <label htmlFor="studio-custom-prompt" className="text-[var(--muted)]">
+                              Custom focus <span className="text-[var(--meta)]">(optional)</span>
+                            </label>
+                            {studioPrompt.trim().length > 0 && (
+                              <button
+                                onClick={() => setStudioPrompt('')}
+                                className="text-[10.5px] text-[var(--meta)] hover:text-[var(--fg)]"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                          <textarea
+                            id="studio-custom-prompt"
+                            rows={2}
+                            value={studioPrompt}
+                            onChange={(e) => setStudioPrompt(e.target.value)}
+                            placeholder="e.g., Focus on geometric intuition, skip long proofs, include 2 exam edge cases… (leave blank for default)"
+                            className="w-full rounded-[6px] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] leading-[1.45] text-[var(--fg)] placeholder:text-[var(--meta)] outline-none focus:border-[var(--accent)] resize-none"
+                          />
+                          <div className="flex flex-wrap gap-1">
+                            {STUDIO_FOCUS_PRESETS.map((preset) => {
+                              const active = studioPrompt.trim() === preset.prompt;
+                              return (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  onClick={() =>
+                                    setStudioPrompt((curr) =>
+                                      curr.trim() === preset.prompt ? '' : preset.prompt
+                                    )
+                                  }
+                                  className={`px-2 py-0.5 rounded-[5px] border text-[10.5px] transition-colors ${
+                                    active
+                                      ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                                      : 'border-[var(--border-soft)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)] hover:border-[var(--border)]'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
                         <div className="grid grid-cols-2 gap-1.5 text-[11.5px]">
                           <button
-                            onClick={() => void startBackgroundReport(activeNote, 'report', codexModel, codexEffort)}
+                            onClick={() => {
+                              const prompt = studioPrompt.trim() || undefined;
+                              setStudioPrompt('');
+                              void startBackgroundReport(activeNote, 'report', codexModel, codexEffort, prompt);
+                            }}
                             className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
                           >
                             <FileText className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                             <span>Deep-Dive Report</span>
                           </button>
                           <button
-                            onClick={() => void startBackgroundReport(activeNote, 'study-guide', codexModel, codexEffort)}
+                            onClick={() => {
+                              const prompt = studioPrompt.trim() || undefined;
+                              setStudioPrompt('');
+                              void startBackgroundReport(activeNote, 'study-guide', codexModel, codexEffort, prompt);
+                            }}
                             className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
                           >
                             <BookOpen className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                             <span>Study Guide</span>
                           </button>
                           <button
-                            onClick={() => void startBackgroundReport(activeNote, 'briefing', codexModel, codexEffort)}
+                            onClick={() => {
+                              const prompt = studioPrompt.trim() || undefined;
+                              setStudioPrompt('');
+                              void startBackgroundReport(activeNote, 'briefing', codexModel, codexEffort, prompt);
+                            }}
                             className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
                           >
                             <Layers className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                             <span>Briefing Doc</span>
                           </button>
                           <button
-                            onClick={() => void startBackgroundQuiz(activeNote, codexModel, codexEffort)}
+                            onClick={() => {
+                              const prompt = studioPrompt.trim() || undefined;
+                              setStudioPrompt('');
+                              void startBackgroundQuiz(activeNote, codexModel, codexEffort, prompt);
+                            }}
                             className="btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center gap-1.5 text-[var(--fg)]"
                           >
                             <Sparkles className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
@@ -881,6 +948,14 @@ export const App: React.FC = () => {
                                 )}
                                 <div className="min-w-0">
                                   <div className="truncate text-[var(--fg)] fw-510">{job.title}</div>
+                                  {job.customPrompt && (
+                                    <div
+                                      className="truncate text-[10.5px] text-[var(--muted)]"
+                                      title={job.customPrompt}
+                                    >
+                                      Focus: {job.customPrompt}
+                                    </div>
+                                  )}
                                   <div className="mono text-[10px] text-[var(--meta)]">
                                     {job.status === 'running'
                                       ? 'Running in background…'

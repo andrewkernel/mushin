@@ -2,8 +2,15 @@ import { create } from 'zustand';
 import type { NoteItem } from '../data/sampleVault';
 import { useWorkspaceStore, type ReasoningEffort } from '../store/useWorkspaceStore';
 import { getCodexBridge, usePracticeStore } from './practiceStore';
+import {
+  buildFallbackReportMarkdown,
+  buildStudioReportPrompt,
+  normalizeCustomPrompt,
+  REPORT_PROMPTS,
+  type StudioReportKind,
+} from './studioPrompt';
 
-export type StudioJobKind = 'report' | 'study-guide' | 'briefing' | 'quiz';
+export type StudioJobKind = StudioReportKind | 'quiz';
 export type StudioJobStatus = 'running' | 'done' | 'error';
 
 export interface StudioJob {
@@ -12,6 +19,7 @@ export interface StudioJob {
   title: string;
   sourceNoteId: string;
   sourceNoteTitle: string;
+  customPrompt?: string;
   status: StudioJobStatus;
   createdAt: number;
   completedAt?: number;
@@ -45,24 +53,6 @@ function saveJobs(jobs: StudioJob[]) {
   }
 }
 
-const REPORT_PROMPTS: Record<'report' | 'study-guide' | 'briefing', { label: string; instruction: string }> = {
-  report: {
-    label: 'Deep-Dive Report',
-    instruction:
-      'Write a comprehensive, structured technical study report based strictly on this note. Include: Executive Summary, Core Mathematical Foundations (with clean KaTeX $$...$$ equations), Key Intuition & Geometric Meaning, Common Pitfalls, and Synthesis Questions. Return clean Markdown.',
-  },
-  'study-guide': {
-    label: 'Exam Study Guide',
-    instruction:
-      'Create a concise, high-density Exam Study Guide from this note. Include: Key Definitions, Must-Know Formula Sheet ($$...$$), Step-by-Step Worked Example, and 3 Self-Check Conceptual Prompts. Return clean Markdown.',
-  },
-  briefing: {
-    label: 'Executive Briefing',
-    instruction:
-      'Create a crisp 1-page Executive Briefing synthesizing this note: Core Thesis, 5 Key Takeaways (bulleted), Critical Formula(s), and Practical Applications. Return clean Markdown.',
-  },
-};
-
 interface StudioState {
   jobs: StudioJob[];
   jobsPopoverOpen: boolean;
@@ -72,14 +62,16 @@ interface StudioState {
   setCodexStreamingInBackground: (running: boolean) => void;
   startBackgroundReport: (
     note: NoteItem,
-    kind: 'report' | 'study-guide' | 'briefing',
+    kind: StudioReportKind,
     model: string,
-    effort: ReasoningEffort
+    effort: ReasoningEffort,
+    customPrompt?: string
   ) => Promise<void>;
   startBackgroundQuiz: (
     note: NoteItem,
     model: string,
-    effort: ReasoningEffort
+    effort: ReasoningEffort,
+    customPrompt?: string
   ) => Promise<void>;
   openJobResult: (jobId: string) => void;
   removeJob: (jobId: string) => void;
@@ -93,8 +85,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setJobsPopoverOpen: (open) => set({ jobsPopoverOpen: open }),
   setCodexStreamingInBackground: (codexStreamingInBackground) => set({ codexStreamingInBackground }),
 
-  startBackgroundReport: async (note, kind, model, effort) => {
+  startBackgroundReport: async (note, kind, model, effort, customPrompt) => {
     const cfg = REPORT_PROMPTS[kind];
+    const focus = normalizeCustomPrompt(customPrompt);
     const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const job: StudioJob = {
       id: jobId,
@@ -102,6 +95,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       title: `${cfg.label}: ${note.title}`,
       sourceNoteId: note.id,
       sourceNoteTitle: note.title,
+      customPrompt: focus,
       status: 'running',
       createdAt: Date.now(),
     };
@@ -112,7 +106,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return { jobs: next };
     });
 
-    useWorkspaceStore.getState().showToast(`Started ${cfg.label} in background — keep working!`);
+    useWorkspaceStore
+      .getState()
+      .showToast(
+        focus
+          ? `Started custom ${cfg.label} in background — keep working!`
+          : `Started ${cfg.label} in background — keep working!`
+      );
 
     const startedAt = Date.now();
     try {
@@ -121,7 +121,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
       if (bridge?.codexAsk) {
         const res = await bridge.codexAsk({
-          prompt: cfg.instruction,
+          prompt: buildStudioReportPrompt(kind, focus),
           noteTitle: note.title,
           noteContent: note.content,
           model,
@@ -133,13 +133,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
 
       if (!generatedMarkdown) {
-        const headings = note.content
-          .split('\n')
-          .filter((l) => /^#{1,3}\s+/.test(l.trim()))
-          .map((l) => `- ${l.replace(/^#{1,3}\s+/, '').trim()}`)
-          .join('\n');
-        const eqs = (note.content.match(/\$\$[\s\S]+?\$\$/g) || []).join('\n\n');
-        generatedMarkdown = `# ${cfg.label} — ${note.title}\n\n*Generated locally in background from ${note.folder} / ${note.title}*\n\n## Key Structure\n\n${headings || '- Core concepts from note'}\n\n${eqs ? `## Formula Sheet\n\n${eqs}\n\n` : ''}## Synthesis Prompts\n\n- Derive the primary result from first principles without looking at the note.\n- Identify one boundary condition where the underlying assumptions break down.`;
+        generatedMarkdown = buildFallbackReportMarkdown(note, kind, focus);
       }
 
       const elapsedMs = Date.now() - startedAt;
@@ -186,7 +180,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  startBackgroundQuiz: async (note, model, effort) => {
+  startBackgroundQuiz: async (note, model, effort, customPrompt) => {
+    const focus = normalizeCustomPrompt(customPrompt);
     const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const job: StudioJob = {
       id: jobId,
@@ -194,6 +189,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       title: `Quiz: ${note.title}`,
       sourceNoteId: note.id,
       sourceNoteTitle: note.title,
+      customPrompt: focus,
       status: 'running',
       createdAt: Date.now(),
     };
@@ -204,11 +200,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return { jobs: next };
     });
 
-    useWorkspaceStore.getState().showToast(`Generating Quiz for "${note.title}" in background…`);
+    useWorkspaceStore
+      .getState()
+      .showToast(
+        focus
+          ? `Generating custom Quiz for "${note.title}" in background…`
+          : `Generating Quiz for "${note.title}" in background…`
+      );
     const startedAt = Date.now();
 
     try {
-      await usePracticeStore.getState().generateForNote(note, model, effort, 4);
+      await usePracticeStore.getState().generateForNote(note, model, effort, 4, focus);
       const elapsedMs = Date.now() - startedAt;
 
       set((s) => {

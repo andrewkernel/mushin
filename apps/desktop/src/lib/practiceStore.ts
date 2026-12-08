@@ -15,6 +15,7 @@ export interface PracticeSetEntry {
   generatedAt: number;
   modelUsed?: string;
   elapsedMs?: number;
+  customPrompt?: string;
 }
 
 export interface CodexTraceItem {
@@ -85,6 +86,7 @@ export interface CodexGeneratePracticePayload {
   model?: string;
   effort?: string;
   count?: number;
+  customPrompt?: string;
 }
 
 export interface CodexGeneratePracticeResult {
@@ -317,7 +319,8 @@ interface PracticeState {
     note: NoteItem,
     model: string,
     effort: ReasoningEffort | 'auto' | string,
-    count?: number
+    count?: number,
+    customPrompt?: string
   ) => Promise<PracticeSetEntry>;
   setQuestionsForNote: (entry: PracticeSetEntry) => void;
   clearError: () => void;
@@ -337,10 +340,11 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
 
   clearError: () => set({ error: null }),
 
-  generateForNote: async (note, model, effort, count = 4) => {
+  generateForNote: async (note, model, effort, count = 4, customPrompt?: string) => {
     set({ generatingNoteId: note.id, error: null });
     const startedAt = Date.now();
     const bridge = getCodexBridge();
+    const trimmedPrompt = customPrompt?.trim() || undefined;
 
     try {
       if (bridge?.codexGeneratePractice) {
@@ -351,6 +355,7 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
           model,
           effort,
           count,
+          customPrompt: trimmedPrompt,
         });
 
         if (res.ok && res.questions && res.questions.length > 0) {
@@ -362,6 +367,7 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
             generatedAt: Date.now(),
             modelUsed: res.modelUsed || model,
             elapsedMs: res.elapsedMs,
+            customPrompt: trimmedPrompt,
           };
           const next = { ...get().setsByNoteId, [note.id]: entry };
           savePersistedSets(next);
@@ -388,6 +394,7 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
       source: 'fallback',
       generatedAt: Date.now(),
       elapsedMs: Date.now() - startedAt,
+      customPrompt: trimmedPrompt,
     };
     const next = { ...get().setsByNoteId, [note.id]: entry };
     savePersistedSets(next);
