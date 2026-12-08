@@ -81,8 +81,6 @@ mushin/
 │       ├── components/       # WysiwygEditor, EditorView, GraphView, AudioView, RightSidebar, PracticeView, SettingsView
 │       ├── lib/              # Recursive-descent mathParser, vaultGraph, exportHtml, practiceStore, themes
 │       └── store/            # Zustand workspace store
-├── design-system/            # Centralized CSS token systems
-└── docs/                     # Product vision & design specifications
 ```
 
 ## License
