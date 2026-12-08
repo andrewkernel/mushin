@@ -96,6 +96,7 @@ interface WorkspaceState {
   selectedConceptId: string;
   commandPaletteOpen: boolean;
   shortcutsModalOpen: boolean;
+  quickCaptureOpen: boolean;
   codexConnected: boolean;
   codexVersion: string;
   codexModel: string;
@@ -127,6 +128,7 @@ interface WorkspaceState {
   setSelectedConcept: (id: string) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setShortcutsModalOpen: (open: boolean) => void;
+  setQuickCaptureOpen: (open: boolean) => void;
   setCodexModalOpen: (open: boolean) => void;
   setCodexRuntime: (available: boolean, version: string) => void;
   setCodexModel: (model: string) => void;
@@ -185,6 +187,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   selectedConceptId: 'svd',
   commandPaletteOpen: false,
   shortcutsModalOpen: false,
+  quickCaptureOpen: false,
   codexConnected: true,
   codexVersion: '',
   codexModel: persisted.codexModel || 'gpt-5.4',
@@ -389,6 +392,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setSelectedConcept: (id) => set({ selectedConceptId: id }),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   setShortcutsModalOpen: (open) => set({ shortcutsModalOpen: open }),
+  setQuickCaptureOpen: (open) => set({ quickCaptureOpen: open }),
   setCodexModalOpen: (open) => set({ codexModalOpen: open }),
   setCodexRuntime: (available, version) =>
     set({ codexConnected: available, codexVersion: version }),

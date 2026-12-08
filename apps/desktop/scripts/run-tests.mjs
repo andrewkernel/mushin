@@ -29,6 +29,7 @@ const themeCustomizer = await loadTsModule('src/lib/themeCustomizer.ts');
 const diagramParser = await loadTsModule('src/lib/diagramParser.ts');
 const spacedRepetition = await loadTsModule('src/lib/spacedRepetition.ts');
 const versionHistory = await loadTsModule('src/lib/versionHistory.ts');
+const outline = await loadTsModule('src/lib/outline.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -152,4 +153,23 @@ test('versionHistory: computes added and removed line deltas accurately', () => 
   const delta = versionHistory.computeLineDelta('line A\nline B', 'line A\nline C\nline D');
   assert.equal(delta.added, 2);
   assert.equal(delta.removed, 1);
+});
+
+test('outline: extracts headings and ignores headings inside fenced code blocks', () => {
+  const md = [
+    '# Linear Algebra',
+    'Intro text',
+    '## Eigenvalues',
+    '```python',
+    '# not a heading',
+    '```',
+    '### Spectral Theorem',
+  ].join('\n');
+  const h = outline.extractDocumentOutline(md);
+  assert.equal(h.length, 3);
+  assert.equal(h[0].text, 'Linear Algebra');
+  assert.equal(h[0].level, 1);
+  assert.equal(h[1].text, 'Eigenvalues');
+  assert.equal(h[2].text, 'Spectral Theorem');
+  assert.equal(h[2].level, 3);
 });

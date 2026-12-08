@@ -1,0 +1,32 @@
+appId: org.mushin.workspace
+productName: Mushin
+copyright: Copyright © 2026 Mushin Contributors (Apache 2.0)
+
+directories:
+  output: ../../release
+  buildResources: public
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - public/**/*
+  - package.json
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - dmg
+    - zip
+  hardenedRuntime: true
+  gatekeeperAssess: false
+
+linux:
+  category: Education
+  target:
+    - AppImage
+    - tar.gz
+
+win:
+  target:
+    - nsis
+    - zip

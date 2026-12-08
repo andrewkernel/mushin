@@ -72,6 +72,14 @@ export interface MushinBridge {
     newTitle: string
   ) => Promise<{ ok: boolean; filePath?: string; title?: string; error?: string }>;
   deleteNoteFile: (filePath: string) => Promise<{ ok: boolean }>;
+  pickAttachment: () => Promise<{
+    ok: boolean;
+    name?: string;
+    mimeType?: string;
+    kind?: 'pdf' | 'image';
+    dataUrl?: string;
+    error?: string;
+  }>;
   exportPortableHtml: (suggestedName: string, htmlContent: string) => Promise<{ ok: boolean; filePath?: string }>;
   openExternal: (url: string) => Promise<void>;
   // Local Vault Indexing & Full-Text Search
@@ -106,6 +114,7 @@ const bridge: MushinBridge = {
     ipcRenderer.invoke('vault:create-file', vaultPath, folder, title, content),
   renameNoteFile: (oldFilePath, newTitle) => ipcRenderer.invoke('vault:rename-file', oldFilePath, newTitle),
   deleteNoteFile: (filePath) => ipcRenderer.invoke('vault:delete-file', filePath),
+  pickAttachment: () => ipcRenderer.invoke('vault:pick-attachment'),
   exportPortableHtml: (suggestedName, htmlContent) =>
     ipcRenderer.invoke('export:portable-html', suggestedName, htmlContent),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),

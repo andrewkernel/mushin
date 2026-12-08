@@ -6,6 +6,7 @@ import {
   History,
   Loader2,
   Network,
+  Paperclip,
   Play,
   RotateCcw,
   Save,
@@ -156,6 +157,11 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [snapshots, setSnapshots] = useState<NoteSnapshot[]>([]);
   const [splitNoteId, setSplitNoteId] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<{
+    name: string;
+    kind: 'pdf' | 'image';
+    dataUrl: string;
+  } | null>(null);
 
   // Markdown-mode Smart Math + AI Interpret state
   const [cursorPos, setCursorPos] = useState(0);
@@ -517,6 +523,31 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
             <span>Split</span>
           </button>
           <button
+            onClick={async () => {
+              if (!window.mushin?.pickAttachment) {
+                showToast('Attachment viewer requires the Electron desktop app');
+                return;
+              }
+              const res = await window.mushin.pickAttachment();
+              if (!res.ok || !res.dataUrl || !res.name || !res.kind) {
+                if (res.error) showToast(res.error);
+                return;
+              }
+              setSplitNoteId(null);
+              setAttachment({ name: res.name, kind: res.kind, dataUrl: res.dataUrl });
+              showToast(`Opened ${res.name} side-by-side`);
+            }}
+            title="Open a local PDF or Image side-by-side"
+            className={`btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
+              attachment
+                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
+          >
+            <Paperclip className="w-3.5 h-3.5" />
+            <span>PDF / Media</span>
+          </button>
+          <button
             onClick={() => {
               setSnapshots(listSnapshots(note.id));
               setHistoryOpen((o) => !o);
@@ -856,6 +887,37 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
                 useSerifHeadings={useSerifHeadings}
                 monoHeadings={theme.monoHeadings}
               />
+            </div>
+          </aside>
+        )}
+
+        {/* Optional Side-by-Side PDF / Image Attachment Viewer */}
+        {attachment && (
+          <aside className="w-[46%] min-w-[320px] max-w-[600px] shrink-0 border-l border-[var(--border)] bg-[var(--rail)] flex flex-col overflow-hidden">
+            <div className="h-9 px-3 border-b border-[var(--border-soft)] flex items-center justify-between gap-2 shrink-0 text-[12px]">
+              <span className="truncate fw-510 text-[var(--fg)]">{attachment.name}</span>
+              <button
+                onClick={() => setAttachment(null)}
+                title="Close attachment viewer"
+                className="btn-quiet p-1 rounded text-[var(--muted)] hover:text-[var(--fg)]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-auto bg-[var(--bg)] flex items-center justify-center">
+              {attachment.kind === 'pdf' ? (
+                <iframe
+                  src={attachment.dataUrl}
+                  title={attachment.name}
+                  className="w-full h-full border-0"
+                />
+              ) : (
+                <img
+                  src={attachment.dataUrl}
+                  alt={attachment.name}
+                  className="max-w-full max-h-full object-contain p-4"
+                />
+              )}
             </div>
           </aside>
         )}

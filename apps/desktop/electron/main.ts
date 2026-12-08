@@ -171,6 +171,42 @@ ipcMain.handle('vault:delete-file', async (_evt, filePath: string) => {
   return { ok: true };
 });
 
+ipcMain.handle('vault:pick-attachment', async () => {
+  if (!mainWindow) return { ok: false };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Attach PDF or Image Reference',
+    properties: ['openFile'],
+    filters: [
+      { name: 'PDF & Images', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'svg'] },
+    ],
+  });
+  if (result.canceled || result.filePaths.length === 0) return { ok: false };
+  const filePath = result.filePaths[0];
+  const stat = await fs.stat(filePath);
+  if (stat.size > 15 * 1024 * 1024) {
+    return { ok: false, error: 'Attachment exceeds 15 MB limit.' };
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const mimeMap: Record<string, string> = {
+    '.pdf': 'application/pdf',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.svg': 'image/svg+xml',
+  };
+  const mimeType = mimeMap[ext] || 'application/octet-stream';
+  const buf = await fs.readFile(filePath);
+  const dataUrl = `data:${mimeType};base64,${buf.toString('base64')}`;
+  return {
+    ok: true,
+    name: path.basename(filePath),
+    mimeType,
+    kind: ext === '.pdf' ? 'pdf' : 'image',
+    dataUrl,
+  };
+});
+
 ipcMain.handle('export:portable-html', async (_evt, suggestedName: string, htmlContent: string) => {
   if (!mainWindow) return { ok: false };
   const result = await dialog.showSaveDialog(mainWindow, {

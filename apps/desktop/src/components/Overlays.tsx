@@ -17,11 +17,15 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
     setCodexModalOpen,
     shortcutsModalOpen,
     setShortcutsModalOpen,
+    quickCaptureOpen,
+    setQuickCaptureOpen,
     codexConnected,
     codexPlan,
     connectCodex,
     disconnectCodex,
     notes,
+    activeNoteId,
+    updateNoteContent,
     setActiveNote,
     setMode,
     setTheme,
@@ -31,22 +35,41 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
   } = useWorkspaceStore();
 
   const [query, setQuery] = useState('');
+  const [captureText, setCaptureText] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const captureRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandPaletteOpen(!commandPaletteOpen);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setQuickCaptureOpen(!quickCaptureOpen);
       } else if (e.key === 'Escape') {
         setCommandPaletteOpen(false);
         setCodexModalOpen(false);
         setShortcutsModalOpen(false);
+        setQuickCaptureOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [commandPaletteOpen, setCommandPaletteOpen, setCodexModalOpen, setShortcutsModalOpen]);
+  }, [
+    commandPaletteOpen,
+    quickCaptureOpen,
+    setCommandPaletteOpen,
+    setCodexModalOpen,
+    setShortcutsModalOpen,
+    setQuickCaptureOpen,
+  ]);
+
+  useEffect(() => {
+    if (quickCaptureOpen) {
+      setTimeout(() => captureRef.current?.focus(), 20);
+    }
+  }, [quickCaptureOpen]);
 
   useEffect(() => {
     if (commandPaletteOpen) {
@@ -225,6 +248,88 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
         )}
       </AnimatePresence>
 
+      {/* Quick Capture Modal (⌘⇧N) */}
+      <AnimatePresence>
+        {quickCaptureOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setQuickCaptureOpen(false)}
+            className="fixed inset-0 z-50 flex items-start justify-center pt-[16vh] px-4"
+            style={{ backgroundColor: 'rgba(0,0,0,0.52)', backdropFilter: 'blur(4px)' }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97, y: -6 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: -6 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="shell-outer w-full max-w-[480px] shadow-2xl"
+            >
+              <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+                <span className="fw-510 text-[var(--fg)]">Quick Capture</span>
+                <span className="kbd">⌘⇧N</span>
+              </div>
+              <div className="shell-inner p-3.5 space-y-3">
+                <textarea
+                  ref={captureRef}
+                  value={captureText}
+                  onChange={(e) => setCaptureText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && captureText.trim()) {
+                      e.preventDefault();
+                      const active = notes.find((n) => n.id === activeNoteId) || notes[0];
+                      if (active) {
+                        updateNoteContent(active.id, `${active.content.trimEnd()}\n\n${captureText.trim()}`);
+                        showToast(`Appended quick capture to "${active.title}"`);
+                      }
+                      setCaptureText('');
+                      setQuickCaptureOpen(false);
+                    }
+                  }}
+                  rows={4}
+                  placeholder="Jot an idea, formula ($E = mc^2$), or lecture note… Press ⌘Enter to append to active note."
+                  className="w-full bg-[var(--bg)] border border-[var(--border)] rounded-[7px] p-2.5 text-[13px] text-[var(--fg)] placeholder:text-[var(--meta)] outline-none resize-none select-text"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => {
+                      if (!captureText.trim()) return;
+                      const firstLine = captureText.trim().split('\n')[0].replace(/^#+\s*/, '').slice(0, 40);
+                      createNewNote(firstLine || 'Quick Note', 'Inbox', captureText.trim());
+                      setCaptureText('');
+                      setQuickCaptureOpen(false);
+                      showToast('Created new note in Inbox');
+                    }}
+                    className="btn-quiet px-3 py-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12px] text-[var(--fg-2)] hover:text-[var(--fg)]"
+                  >
+                    Save as New Note
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (!captureText.trim()) return;
+                      const active = notes.find((n) => n.id === activeNoteId) || notes[0];
+                      if (active) {
+                        updateNoteContent(active.id, `${active.content.trimEnd()}\n\n${captureText.trim()}`);
+                        showToast(`Appended to "${active.title}"`);
+                      }
+                      setCaptureText('');
+                      setQuickCaptureOpen(false);
+                    }}
+                    className="btn-tactile px-3 py-1.5 rounded-[6px] text-[12px] fw-510"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                  >
+                    Append to Active Note (⌘↵)
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Keyboard Shortcuts Cheatsheet Modal (⌘/) */}
       <AnimatePresence>
         {shortcutsModalOpen && (
@@ -264,6 +369,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
                   ['Switch Math Grouping (x²+4 ↔ x²⁺⁴)', '↑ / ↓'],
                   ['Insert Block / Simulation', '/'],
                   ['Toggle Focus / Zen Mode', '⌘⇧F'],
+                  ['Quick Capture Fleeting Note', '⌘⇧N'],
                   ['Toggle Left Sidebar', '⌘\\'],
                   ['Close Active Tab', '⌘W'],
                   ['Switch Tabs 1–8', '⌘1 – ⌘8'],

@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { GRAPH_EDGES, GRAPH_NODES } from '../data/sampleVault';
+import { extractDocumentOutline } from '../lib/outline';
 import {
   getCodexBridge,
   usePracticeStore,
@@ -1240,6 +1241,44 @@ export const RightSidebar: React.FC = () => {
                   {inspectorData.eqFallback}
                 </div>
               )}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+                Document Outline
+              </div>
+              {(() => {
+                const outline = activeNote ? extractDocumentOutline(activeNote.content) : [];
+                if (outline.length === 0) {
+                  return (
+                    <div className="px-2.5 py-2 rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface)] text-[11.5px] text-[var(--muted)]">
+                      Add <span className="mono"># Headings</span> to navigate your note structure.
+                    </div>
+                  );
+                }
+                return (
+                  <div className="space-y-0.5">
+                    {outline.map((h, i) => (
+                      <button
+                        key={`${h.line}-${i}`}
+                        onClick={() => {
+                          const els = document.querySelectorAll('h1, h2, h3');
+                          for (const el of Array.from(els)) {
+                            if (el.textContent?.trim() === h.text) {
+                              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              break;
+                            }
+                          }
+                        }}
+                        className="btn-quiet w-full text-left py-1.5 rounded-[5px] hover:bg-[var(--surface)] text-[12px] text-[var(--fg-2)] hover:text-[var(--fg)] truncate"
+                        style={{ paddingLeft: `${8 + (h.level - 1) * 12}px`, paddingRight: '8px' }}
+                      >
+                        {h.text}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="space-y-1.5">
