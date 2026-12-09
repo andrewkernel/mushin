@@ -618,6 +618,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
               <div className="shell-inner p-3 max-h-[70vh] overflow-y-auto divide-y divide-[var(--border-soft)] text-[12px]">
                 {[
                   ['Command Palette + Instant Calc / Units / Molar Mass', '⌘K'],
+                  ['Accept Ambient Intent Copilot Suggestion', '⌘.'],
                   ['Live Lecture Mode (Timer + Finish & Polish)', '⌘⇧L'],
                   ['Insert Lecture Timestamp Bookmark', '⌘J'],
                   ['Flag Review Item / Exam Hint Callout', '⌘⇧Q / ⌘⇧B'],

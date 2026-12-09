@@ -48,6 +48,10 @@ import {
   type ReadingWidth,
 } from '../lib/editorPrefs';
 import {
+  detectAmbientIntent,
+  type AmbientIntentSuggestion,
+} from '../lib/ambientIntent';
+import {
   computeLineDelta,
   listSnapshots,
   saveSnapshot,
@@ -200,6 +204,9 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   const [lectureMode, setLectureMode] = useState(false);
   const [lectureRunning, setLectureRunning] = useState(false);
   const [lectureSeconds, setLectureSeconds] = useState(0);
+  const [ambientEnabled, setAmbientEnabled] = useState(true);
+  const [ambientIntent, setAmbientIntent] = useState<AmbientIntentSuggestion | null>(null);
+  const [dismissedIntentId, setDismissedIntentId] = useState<string | null>(null);
   const [qolPrefs, setQolPrefs] = useState(() => loadQoLPrefs());
   const [attachment, setAttachment] = useState<{
     name: string;
@@ -240,6 +247,31 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
     return () => window.clearInterval(id);
   }, [lectureMode, lectureRunning]);
 
+  // Debounced 220ms Ambient Intent Skimmer (zero-latency local tier, never flickers mid-word)
+  useEffect(() => {
+    if (!ambientEnabled || !activeContent) {
+      setAmbientIntent(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const detected = detectAmbientIntent(activeContent);
+      if (detected && detected.id === dismissedIntentId) {
+        setAmbientIntent(null);
+      } else {
+        setAmbientIntent(detected);
+      }
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [ambientEnabled, activeContent, dismissedIntentId]);
+
+  const acceptAmbientIntent = useCallback(() => {
+    if (!ambientIntent || !activeId || activeContent === undefined) return;
+    updateNoteContent(activeId, `${activeContent.trimEnd()}\n\n${ambientIntent.insertMarkdown}\n`);
+    showToast(`Materialized: ${ambientIntent.title.replace(/^Insert\s+/i, '')}`);
+    setDismissedIntentId(ambientIntent.id);
+    setAmbientIntent(null);
+  }, [ambientIntent, activeId, activeContent, updateNoteContent, showToast]);
+
   const formatLectureTime = (sec: number) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
@@ -274,11 +306,17 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
         const ts = formatLectureTime(lectureSeconds);
         updateNoteContent(activeId, `${activeContent.trimEnd()}\n\n> **Exam Hint [${ts}]:** `);
         showToast(`Inserted Exam Hint callout at [${ts}]`);
+      } else if (ambientIntent && (e.metaKey || e.ctrlKey) && e.key === '.') {
+        e.preventDefault();
+        acceptAmbientIntent();
+      } else if (ambientIntent && e.key === 'Escape') {
+        setDismissedIntentId(ambientIntent.id);
+        setAmbientIntent(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeId, activeContent, lectureSeconds, updateNoteContent, showToast]);
+  }, [activeId, activeContent, lectureSeconds, updateNoteContent, showToast, ambientIntent, acceptAmbientIntent]);
 
   const readability = useMemo(
     () => analyzeNoteReadability(activeContent ?? ''),
@@ -1538,6 +1576,37 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
             </div>
           </aside>
         )}
+
+        {/* Whisper-Quiet Apple Glass Ambient Intent Copilot Pill (⌘. to materialize) */}
+        {ambientIntent && (
+          <div className="no-print apple-glass absolute bottom-4 right-5 z-30 max-w-[340px] rounded-[12px] px-3 py-2 flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-150">
+            <Sparkles className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] text-[var(--fg)] fw-510 truncate">{ambientIntent.title}</div>
+              <div className="text-[10.5px] text-[var(--muted)] truncate">{ambientIntent.subtitle}</div>
+            </div>
+            <button
+              type="button"
+              onClick={acceptAmbientIntent}
+              className="btn-tactile h-6 px-2.5 rounded-[6px] text-[11px] fw-510 flex items-center gap-1 shrink-0 cursor-pointer"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+            >
+              <span>Insert</span>
+              <span className="opacity-80 mono text-[10px]">⌘.</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDismissedIntentId(ambientIntent.id);
+                setAmbientIntent(null);
+              }}
+              title="Dismiss suggestion"
+              className="p-0.5 text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Live STEM Readability & Writing Metrics Footer */}
@@ -1566,6 +1635,22 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setAmbientEnabled((v) => {
+                const next = !v;
+                showToast(next ? 'Ambient Intent Copilot enabled (⌘. to insert)' : 'Ambient Intent Copilot paused');
+                return next;
+              });
+            }}
+            className={`hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer ${ambientEnabled ? 'text-[var(--accent)]' : ''}`}
+            title="Toggle always-ready Ambient Intent Copilot"
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>Ambient: {ambientEnabled ? 'On' : 'Off'}</span>
+          </button>
+          <span>·</span>
           <button
             type="button"
             onClick={() => {

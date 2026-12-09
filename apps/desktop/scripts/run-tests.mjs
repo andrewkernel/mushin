@@ -60,6 +60,7 @@ const stemConstants = await loadTsModule('src/lib/stemConstants.ts');
 const mathSymbols = await loadTsModule('src/lib/mathSymbols.ts');
 const noteTemplates = await loadTsModule('src/lib/noteTemplates.ts');
 const graphAura = await loadTsModule('src/lib/graphAura.ts');
+const ambientIntent = await loadTsModule('src/lib/ambientIntent.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -674,4 +675,24 @@ test('stemLectureParser: captures full equations across 5 STEM disciplines with 
   for (const prose of proseTraps) {
     assert.equal(mathParser.detectMathAtCursor(prose, prose.length), null, `Unexpected false positive on: ${prose}`);
   }
+});
+
+test('ambientIntent: skims natural lecture phrasing and materializes labs, sqrt, integrals & proofs', () => {
+  const g = ambientIntent.detectAmbientIntent('# Calc\nLet us graph the function now');
+  assert.ok(g && g.artifactId === 'plot');
+
+  const sq = ambientIntent.detectAmbientIntent('Take the sqrt of x^2 + 1');
+  assert.ok(sq && sq.kind === 'math' && sq.insertMarkdown === '$\\sqrt{x^2 + 1}$');
+
+  const q = ambientIntent.detectAmbientIntent('Solve the particle in a box eigenstates');
+  assert.ok(q && q.artifactId === 'quantum');
+
+  const alg = ambientIntent.detectAmbientIntent('Trace dijkstra shortest path');
+  assert.ok(alg && alg.artifactId === 'algo');
+
+  const mx = ambientIntent.detectAmbientIntent("Write down Maxwell's equations");
+  assert.ok(mx && mx.kind === 'snippet' && mx.insertMarkdown.includes('\\nabla \\cdot \\mathbf{E}'));
+
+  // Does not duplicate an artifact that was just inserted
+  assert.equal(ambientIntent.detectAmbientIntent('Let us graph the function\n:::artifact plot'), null);
 });
