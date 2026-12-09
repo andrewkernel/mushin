@@ -469,14 +469,77 @@ function renderMarkdownDocument(content: string): { html: string; headings: Extr
       continue;
     }
 
-    // Blockquote
+    // Markdown pipe table (| Col 1 | Col 2 |\n| --- | --- |\n| ... |)
+    if (
+      trimmed.startsWith('|') &&
+      i + 1 < lines.length &&
+      /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])
+    ) {
+      const parseRow = (rowLine: string) =>
+        rowLine
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim());
+      const headers = parseRow(lines[i]);
+      i += 2; // skip header + separator
+      const bodyRows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        bodyRows.push(parseRow(lines[i]));
+        i++;
+      }
+      const thead = `<thead><tr>${headers.map((h) => `<th>${renderInlineMarkdown(h)}</th>`).join('')}</tr></thead>`;
+      const tbody =
+        bodyRows.length > 0
+          ? `<tbody>${bodyRows
+              .map(
+                (r) =>
+                  `<tr>${headers
+                    .map((_, idx) => `<td>${renderInlineMarkdown(r[idx] ?? '')}</td>`)
+                    .join('')}</tr>`
+              )
+              .join('')}</tbody>`
+          : '';
+      out.push(`<div class="md-table-wrap"><table class="md-table">${thead}${tbody}</table></div>`);
+      continue;
+    }
+
+    // Blockquote or Obsidian-style Callout (> [!NOTE|TIP|WARNING|IMPORTANT|EXAM|THEOREM] Title)
     if (trimmed.startsWith('>')) {
       const qLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith('>')) {
         qLines.push(lines[i].trim().replace(/^>\s?/, ''));
         i++;
       }
-      out.push(`<blockquote class="md-quote">${renderInlineMarkdown(qLines.join(' '))}</blockquote>`);
+      const calloutMatch = qLines[0]?.match(/^\[!(NOTE|TIP|WARNING|IMPORTANT|EXAM|THEOREM)\]\s*(.*)$/i);
+      if (calloutMatch) {
+        const kind = calloutMatch[1].toLowerCase();
+        const title = calloutMatch[2].trim() || calloutMatch[1].toUpperCase();
+        const body = qLines.slice(1).join('\n').trim();
+        out.push(
+          `<div class="md-callout md-callout-${kind}"><div class="md-callout-title"><span class="md-callout-badge">${escapeHtml(calloutMatch[1].toUpperCase())}</span><span>${renderInlineMarkdown(title)}</span></div>${body ? `<div class="md-callout-body">${renderInlineMarkdown(body)}</div>` : ''}</div>`
+        );
+      } else {
+        out.push(`<blockquote class="md-quote">${renderInlineMarkdown(qLines.join(' '))}</blockquote>`);
+      }
+      continue;
+    }
+
+    // Interactive checklist (- [ ] / - [x])
+    if (/^[-*+]\s+\[([ xX])\]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*+]\s+\[([ xX])\]\s+/.test(lines[i].trim())) {
+        const m = lines[i].trim().match(/^[-*+]\s+\[([ xX])\]\s+(.*)$/);
+        if (m) {
+          const checked = m[1].toLowerCase() === 'x';
+          items.push(
+            `<li class="md-task-item${checked ? ' done' : ''}"><label><input type="checkbox"${checked ? ' checked' : ''} /><span>${renderInlineMarkdown(m[2])}</span></label></li>`
+          );
+        }
+        i++;
+      }
+      out.push(`<ul class="md-task-list">${items.join('')}</ul>`);
       continue;
     }
 
@@ -2033,6 +2096,83 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
       background: var(--surface);
       border-radius: 0 8px 8px 0;
       color: var(--muted);
+    }
+
+    .md-table-wrap {
+      margin: 18px 0;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+    }
+    .md-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    .md-table th, .md-table td {
+      padding: 9px 13px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .md-table th {
+      font-weight: 600;
+      color: var(--fg);
+      background: var(--rail);
+    }
+    .md-table tr:last-child td { border-bottom: none; }
+
+    .md-callout {
+      margin: 18px 0;
+      padding: 12px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      border-left: 3.5px solid var(--accent);
+      background: var(--surface);
+    }
+    .md-callout-tip { border-left-color: #10b981; }
+    .md-callout-warning { border-left-color: #f59e0b; }
+    .md-callout-important, .md-callout-exam { border-left-color: #ef4444; }
+    .md-callout-theorem { border-left-color: #8b5cf6; }
+    .md-callout-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 13.5px;
+      color: var(--fg);
+      margin-bottom: 4px;
+    }
+    .md-callout-badge {
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--rail);
+      border: 1px solid var(--border-soft);
+      color: var(--muted);
+    }
+    .md-callout-body { font-size: 13.5px; color: var(--muted); }
+
+    .md-task-list {
+      list-style: none;
+      padding-left: 0;
+      margin: 14px 0 18px;
+    }
+    .md-task-item { margin: 7px 0; }
+    .md-task-item label {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      cursor: pointer;
+    }
+    .md-task-item input[type="checkbox"] {
+      margin-top: 4px;
+      accent-color: var(--accent);
+    }
+    .md-task-item.done span {
+      text-decoration: line-through;
+      opacity: 0.65;
     }
 
     .md-hr {

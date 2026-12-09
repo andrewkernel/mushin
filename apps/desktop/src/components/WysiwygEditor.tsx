@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   EditorContent,
   Node,
+  NodeViewContent,
   NodeViewWrapper,
   ReactNodeViewRenderer,
   mergeAttributes,
@@ -20,6 +21,7 @@ import {
   Check,
   CheckSquare,
   Code2,
+  Copy,
   Heading2,
   Loader2,
   Minus,
@@ -1002,6 +1004,86 @@ const InlineImageNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
   );
 };
 
+const CODE_LANGUAGES = [
+  'text',
+  'python',
+  'typescript',
+  'javascript',
+  'cpp',
+  'rust',
+  'latex',
+  'bash',
+  'sql',
+  'json',
+  'matlab',
+];
+
+const CodeBlockNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes }) => {
+  const language = String(node.attrs.language || 'text').toLowerCase();
+  const [copied, setCopied] = useState(false);
+  const codeText = node.textContent || '';
+  const lineCount = Math.max(1, codeText.split('\n').length);
+
+  const handleCopy = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    navigator.clipboard?.writeText(codeText).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    }).catch(() => {});
+  };
+
+  return (
+    <NodeViewWrapper className="my-4">
+      <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden shadow-sm">
+        <div
+          contentEditable={false}
+          className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--border-soft)] bg-[var(--bg)]/60 select-none"
+        >
+          <div className="flex items-center gap-2">
+            <Code2 className="w-3.5 h-3.5 text-[var(--meta)]" />
+            <select
+              value={CODE_LANGUAGES.includes(language) ? language : 'text'}
+              onChange={(e) => updateAttributes({ language: e.target.value })}
+              aria-label="Code block language"
+              className="bg-transparent text-[11px] mono uppercase tracking-wider text-[var(--fg-2)] outline-none cursor-pointer hover:text-[var(--fg)]"
+            >
+              {CODE_LANGUAGES.map((lang) => (
+                <option key={lang} value={lang} className="bg-[var(--bg)] text-[var(--fg)]">
+                  {lang}
+                </option>
+              ))}
+            </select>
+            <span className="text-[10.5px] mono text-[var(--meta)]">
+              · {lineCount} {lineCount === 1 ? 'line' : 'lines'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[11px] text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3 h-3 text-emerald-400" />
+                <span className="text-emerald-400">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3 h-3" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        </div>
+        <pre className="!m-0 !p-3.5 !border-0 !rounded-none !bg-transparent overflow-x-auto text-[13px] leading-[1.6] mono">
+          <NodeViewContent className="block font-mono whitespace-pre" />
+        </pre>
+      </div>
+    </NodeViewWrapper>
+  );
+};
+
 function createCustomExtensions(callbacksRef: React.MutableRefObject<EditorCallbacks>) {
   const InlineMath = Node.create({
     name: 'inlineMath',
@@ -1420,7 +1502,43 @@ function createCustomExtensions(callbacksRef: React.MutableRefObject<EditorCallb
     },
   });
 
-  return [InlineMath, BlockMath, ArtifactBlock, InlineImage, MarkdownTable, TaskBlock, CalloutBlock];
+  const EnhancedCodeBlock = Node.create({
+    name: 'codeBlock',
+    content: 'text*',
+    marks: '',
+    group: 'block',
+    code: true,
+    defining: true,
+    addAttributes() {
+      return {
+        language: {
+          default: 'text',
+          parseHTML: (el) => el.getAttribute('data-language') || 'text',
+          renderHTML: (attrs) => ({ 'data-language': attrs.language || 'text' }),
+        },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'pre', preserveWhitespace: 'full' }];
+    },
+    renderHTML({ HTMLAttributes }) {
+      return ['pre', mergeAttributes(HTMLAttributes), ['code', 0]];
+    },
+    addNodeView() {
+      return ReactNodeViewRenderer(CodeBlockNodeView);
+    },
+  });
+
+  return [
+    InlineMath,
+    BlockMath,
+    ArtifactBlock,
+    InlineImage,
+    MarkdownTable,
+    TaskBlock,
+    CalloutBlock,
+    EnhancedCodeBlock,
+  ];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2060,7 +2178,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         break;
       }
       case 'code': {
-        ed.chain().focus().setCodeBlock().run();
+        ed.chain().focus().setNode('codeBlock', { language: 'python' }).run();
         break;
       }
       case 'diagram': {
@@ -2475,6 +2593,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
+        codeBlock: false,
       }),
       Placeholder.configure({
         placeholder: "Write naturally… type '/' for commands, x^2+4, or press ⌘M for AI math",

@@ -1354,22 +1354,53 @@ export const RightSidebar: React.FC = () => {
                 return (
                   <div className="space-y-0.5">
                     {outline.map((h, i) => (
-                      <button
+                      <div
                         key={`${h.line}-${i}`}
-                        onClick={() => {
-                          const els = document.querySelectorAll('h1, h2, h3');
-                          for (const el of Array.from(els)) {
-                            if (el.textContent?.trim() === h.text) {
-                              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                              break;
-                            }
-                          }
-                        }}
-                        className="btn-quiet w-full text-left py-1.5 rounded-[5px] hover:bg-[var(--surface)] text-[12px] text-[var(--fg-2)] hover:text-[var(--fg)] truncate"
-                        style={{ paddingLeft: `${8 + (h.level - 1) * 12}px`, paddingRight: '8px' }}
+                        className="group flex items-center gap-1 rounded-[5px] hover:bg-[var(--surface)] transition-colors"
                       >
-                        {h.text}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const els = document.querySelectorAll('.mushin-wysiwyg h1, .mushin-wysiwyg h2, .mushin-wysiwyg h3, h1, h2, h3');
+                            for (const el of Array.from(els)) {
+                              if (el.textContent?.trim() === h.text) {
+                                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                const htmlEl = el as HTMLElement;
+                                const prevBg = htmlEl.style.backgroundColor;
+                                const prevRadius = htmlEl.style.borderRadius;
+                                htmlEl.style.transition = 'background-color 300ms ease';
+                                htmlEl.style.backgroundColor = 'rgba(139, 92, 246, 0.16)';
+                                htmlEl.style.borderRadius = '6px';
+                                window.setTimeout(() => {
+                                  htmlEl.style.backgroundColor = prevBg;
+                                  htmlEl.style.borderRadius = prevRadius;
+                                }, 950);
+                                break;
+                              }
+                            }
+                          }}
+                          className="btn-quiet flex-1 text-left py-1.5 text-[12px] text-[var(--fg-2)] hover:text-[var(--fg)] truncate cursor-pointer"
+                          style={{ paddingLeft: `${8 + (h.level - 1) * 12}px`, paddingRight: '4px' }}
+                        >
+                          {h.text}
+                        </button>
+                        {activeNote && (
+                          <button
+                            type="button"
+                            title={`Copy [[${activeNote.title}#${h.text}]]`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigator.clipboard
+                                ?.writeText(`[[${activeNote.title}#${h.text}]]`)
+                                .then(() => showToast(`Copied section link: #${h.text}`))
+                                .catch(() => {});
+                            }}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity px-1.5 py-0.5 mr-1 rounded text-[10px] mono text-[var(--meta)] hover:text-[var(--fg)] cursor-pointer shrink-0"
+                          >
+                            #
+                          </button>
+                        )}
+                      </div>
                     ))}
                   </div>
                 );

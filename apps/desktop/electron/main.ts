@@ -201,6 +201,14 @@ async function writeFileAtomic(filePath: string, content: string): Promise<void>
   await fs.rename(tmpPath, filePath);
 }
 
+let activeVaultRoot: string | null = null;
+
+function isInsideRoot(rootPath: string, candidatePath: string): boolean {
+  const root = path.resolve(rootPath);
+  const candidate = path.resolve(candidatePath);
+  return candidate === root || candidate.startsWith(root + path.sep);
+}
+
 ipcMain.handle('vault:open-folder', async () => {
   if (!mainWindow) return null;
   const result = await dialog.showOpenDialog(mainWindow, {
@@ -208,7 +216,8 @@ ipcMain.handle('vault:open-folder', async () => {
     properties: ['openDirectory', 'createDirectory'],
   });
   if (result.canceled || result.filePaths.length === 0) return null;
-  const folderPath = result.filePaths[0];
+  const folderPath = path.resolve(result.filePaths[0]);
+  activeVaultRoot = folderPath;
   const files = await scanMarkdownFiles(folderPath);
   startVaultWatcher(folderPath);
   return { folderPath, name: path.basename(folderPath), files };
@@ -216,11 +225,13 @@ ipcMain.handle('vault:open-folder', async () => {
 
 ipcMain.handle('vault:load-folder', async (_evt, folderPath: string) => {
   if (!folderPath || !fsSync.existsSync(folderPath)) return null;
-  const stat = await fs.stat(folderPath).catch(() => null);
+  const resolved = path.resolve(folderPath);
+  const stat = await fs.stat(resolved).catch(() => null);
   if (!stat?.isDirectory()) return null;
-  const files = await scanMarkdownFiles(folderPath);
-  startVaultWatcher(folderPath);
-  return { folderPath, name: path.basename(folderPath), files };
+  activeVaultRoot = resolved;
+  const files = await scanMarkdownFiles(resolved);
+  startVaultWatcher(resolved);
+  return { folderPath: resolved, name: path.basename(resolved), files };
 });
 
 async function scanMarkdownFiles(
@@ -257,7 +268,10 @@ async function scanMarkdownFiles(
 
 ipcMain.handle('vault:write-file', async (_evt, filePath: string, content: string) => {
   if (!filePath || !filePath.endsWith('.md')) return { ok: false };
-  await writeFileAtomic(filePath, content);
+  if (!activeVaultRoot || !isInsideRoot(activeVaultRoot, filePath)) {
+    return { ok: false, error: 'Refused to write outside the active vault.' };
+  }
+  await writeFileAtomic(path.resolve(filePath), content);
   return { ok: true };
 });
 
@@ -265,12 +279,14 @@ ipcMain.handle(
   'vault:create-file',
   async (_evt, vaultPath: string, folder: string, title: string, content: string) => {
     if (!vaultPath || !title.trim()) return { ok: false };
+    const root = activeVaultRoot && isInsideRoot(activeVaultRoot, vaultPath) ? path.resolve(vaultPath) : activeVaultRoot;
+    if (!root) return { ok: false };
     const safeTitle = title.replace(/[/\\:*?"<>|]/g, '-').trim() || 'Untitled';
     const targetDir =
       folder && folder !== 'Vault Root' && folder !== 'Inbox'
-        ? path.resolve(vaultPath, folder)
-        : path.resolve(vaultPath);
-    if (!targetDir.startsWith(path.resolve(vaultPath))) return { ok: false };
+        ? path.resolve(root, folder)
+        : root;
+    if (!isInsideRoot(root, targetDir)) return { ok: false };
     await fs.mkdir(targetDir, { recursive: true });
     let filePath = path.join(targetDir, `${safeTitle}.md`);
     let counter = 1;
@@ -284,10 +300,12 @@ ipcMain.handle(
 
 ipcMain.handle('vault:create-folder', async (_evt, vaultPath: string, folderName: string) => {
   if (!vaultPath || !folderName.trim()) return { ok: false };
+  const root = activeVaultRoot && isInsideRoot(activeVaultRoot, vaultPath) ? path.resolve(vaultPath) : activeVaultRoot;
+  if (!root) return { ok: false };
   const safeFolder = folderName.replace(/[\\:*?"<>|]/g, '-').replace(/^\.+/, '').trim();
   if (!safeFolder) return { ok: false };
-  const targetDir = path.resolve(vaultPath, safeFolder);
-  if (!targetDir.startsWith(path.resolve(vaultPath))) return { ok: false };
+  const targetDir = path.resolve(root, safeFolder);
+  if (!isInsideRoot(root, targetDir)) return { ok: false };
   await fs.mkdir(targetDir, { recursive: true });
   return { ok: true, folder: safeFolder };
 });
@@ -296,20 +314,21 @@ ipcMain.handle(
   'vault:move-file',
   async (_evt, vaultPath: string, oldFilePath: string, targetFolder: string) => {
     if (!vaultPath || !oldFilePath || !oldFilePath.endsWith('.md')) return { ok: false };
-    const rootResolved = path.resolve(vaultPath);
+    const rootResolved = activeVaultRoot && isInsideRoot(activeVaultRoot, vaultPath) ? path.resolve(vaultPath) : activeVaultRoot;
+    if (!rootResolved || !isInsideRoot(rootResolved, oldFilePath)) return { ok: false };
     const targetDir =
       targetFolder && targetFolder !== 'Vault Root' && targetFolder !== 'Inbox'
-        ? path.resolve(vaultPath, targetFolder)
+        ? path.resolve(rootResolved, targetFolder)
         : rootResolved;
-    if (!targetDir.startsWith(rootResolved)) return { ok: false };
+    if (!isInsideRoot(rootResolved, targetDir)) return { ok: false };
     await fs.mkdir(targetDir, { recursive: true });
     const baseName = path.basename(oldFilePath);
     const newFilePath = path.join(targetDir, baseName);
-    if (newFilePath === oldFilePath) return { ok: true, filePath: oldFilePath };
+    if (newFilePath === path.resolve(oldFilePath)) return { ok: true, filePath: oldFilePath };
     if (fsSync.existsSync(newFilePath)) {
       return { ok: false, error: 'A note with that name already exists in the target folder.' };
     }
-    await fs.rename(oldFilePath, newFilePath);
+    await fs.rename(path.resolve(oldFilePath), newFilePath);
     return { ok: true, filePath: newFilePath };
   }
 );
@@ -323,13 +342,19 @@ ipcMain.handle(
       'image/webp': '.webp',
       'image/gif': '.gif',
     };
-    const ext = extMap[mimeType] || '.png';
-    const dataUrl = `data:${mimeType};base64,${base64Data}`;
+    const safeMime = mimeType in extMap ? mimeType : 'image/png';
+    const ext = extMap[safeMime];
+    if (base64Data.length > 28 * 1024 * 1024) {
+      return { ok: false, error: 'Pasted image exceeds 20 MB limit.' };
+    }
+    const dataUrl = `data:${safeMime};base64,${base64Data}`;
     if (!vaultPath) {
       return { ok: true, dataUrl, relativePath: '' };
     }
-    const assetsDir = path.resolve(vaultPath, 'assets');
-    if (!assetsDir.startsWith(path.resolve(vaultPath))) return { ok: false };
+    const root = activeVaultRoot && isInsideRoot(activeVaultRoot, vaultPath) ? path.resolve(vaultPath) : activeVaultRoot;
+    if (!root) return { ok: false };
+    const assetsDir = path.resolve(root, 'assets');
+    if (!isInsideRoot(root, assetsDir)) return { ok: false };
     await fs.mkdir(assetsDir, { recursive: true });
     const filename = `paste-${Date.now()}${ext}`;
     const fullPath = path.join(assetsDir, filename);
@@ -340,19 +365,26 @@ ipcMain.handle(
 
 ipcMain.handle('vault:rename-file', async (_evt, oldFilePath: string, newTitle: string) => {
   if (!oldFilePath || !oldFilePath.endsWith('.md') || !newTitle.trim()) return { ok: false };
+  if (!activeVaultRoot || !isInsideRoot(activeVaultRoot, oldFilePath)) {
+    return { ok: false, error: 'Refused to rename outside the active vault.' };
+  }
   const safeTitle = newTitle.replace(/[/\\:*?"<>|]/g, '-').trim();
   if (!safeTitle) return { ok: false };
-  const dir = path.dirname(oldFilePath);
+  const dir = path.dirname(path.resolve(oldFilePath));
   const newFilePath = path.join(dir, `${safeTitle}.md`);
-  if (newFilePath === oldFilePath) return { ok: true, filePath: oldFilePath, title: safeTitle };
+  if (!isInsideRoot(activeVaultRoot, newFilePath)) return { ok: false };
+  if (newFilePath === path.resolve(oldFilePath)) return { ok: true, filePath: oldFilePath, title: safeTitle };
   if (fsSync.existsSync(newFilePath)) return { ok: false, error: 'A note with that name already exists.' };
-  await fs.rename(oldFilePath, newFilePath);
+  await fs.rename(path.resolve(oldFilePath), newFilePath);
   return { ok: true, filePath: newFilePath, title: safeTitle };
 });
 
 ipcMain.handle('vault:delete-file', async (_evt, filePath: string) => {
   if (!filePath || !filePath.endsWith('.md')) return { ok: false };
-  await fs.unlink(filePath);
+  if (!activeVaultRoot || !isInsideRoot(activeVaultRoot, filePath)) {
+    return { ok: false, error: 'Refused to delete outside the active vault.' };
+  }
+  await fs.unlink(path.resolve(filePath));
   return { ok: true };
 });
 

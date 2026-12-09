@@ -67,6 +67,7 @@ const linearSystemMath = await loadTsModule('src/lib/linearSystemMath.ts');
 const dimensionalAnalysis = await loadTsModule('src/lib/dimensionalAnalysis.ts');
 const truthTableMath = await loadTsModule('src/lib/truthTableMath.ts');
 const statsMath = await loadTsModule('src/lib/statsMath.ts');
+const draftJournal = await loadTsModule('src/lib/draftJournal.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -834,4 +835,58 @@ test('statsMath: computes descriptive statistics, quartiles, 95% CI, t-stat & hi
   assert.equal(s.iqr, 4);
   assert.equal(s.tStat, 0);
   assert.equal(s.bins.length, 6);
+});
+
+test('draftJournal: records, recovers diverged drafts, and auto-clears matching snapshots', () => {
+  const map = new Map();
+  const store = {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => map.set(k, v),
+  };
+
+  draftJournal.recordDraftSnapshot('n1', 'Quantum', 'Updated $\\psi(x)$', store, 1000);
+  const hit = draftJournal.findRecoverableDraft('n1', 'Old disk content', store);
+  assert.ok(hit);
+  assert.equal(hit.title, 'Quantum');
+  assert.ok(hit.content.includes('\\psi(x)'));
+
+  const same = draftJournal.findRecoverableDraft('n1', 'Updated $\\psi(x)$', store);
+  assert.equal(same, null);
+
+  draftJournal.recordDraftSnapshot('n2', 'Calc', 'Dirty draft', store, 2000);
+  draftJournal.clearDraftSnapshot('n2', store);
+  assert.equal(draftJournal.findRecoverableDraft('n2', 'Disk', store), null);
+  assert.equal(draftJournal.formatDraftAge(1_000_000 - 120_000, 1_000_000), '2m ago');
+});
+
+test('exportHtml: renders Markdown tables, Obsidian callouts, and interactive checklists', () => {
+  const theme = themes.THEMES[0];
+  const note = {
+    id: 'rich-export',
+    title: 'Kinematics Lab',
+    folder: 'Physics',
+    updatedAt: 'Now',
+    tags: ['physics'],
+    content: [
+      '# Kinematics Lab',
+      '',
+      '| Variable | Meaning | Units |',
+      '| --- | --- | --- |',
+      '| v_0 | Initial velocity | m/s |',
+      '',
+      '> [!THEOREM] Energy Conservation',
+      '> Total mechanical energy is constant.',
+      '',
+      '- [x] Derive equations of motion',
+      '- [ ] Verify with sensor data',
+    ].join('\n'),
+  };
+  const html = exportHtml.buildPortableHtml(note, theme);
+  assert.ok(html.includes('<table class="md-table">'));
+  assert.ok(html.includes('<th>Variable</th>'));
+  assert.ok(html.includes('<td>Initial velocity</td>'));
+  assert.ok(html.includes('md-callout-theorem'));
+  assert.ok(html.includes('Energy Conservation'));
+  assert.ok(html.includes('md-task-list'));
+  assert.ok(html.includes('checked'));
 });

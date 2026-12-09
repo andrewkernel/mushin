@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { SAMPLE_NOTES, type NoteItem } from '../data/sampleVault';
 import { THEMES, applyThemeTokens, type ThemeDefinition } from '../lib/themes';
 import { applyThemeCustomizations } from '../lib/themeCustomizer';
+import { clearDraftSnapshot, recordDraftSnapshot } from '../lib/draftJournal';
 
 export type WorkspaceMode = 'editor' | 'graph' | 'audio' | 'practice' | 'planner' | 'settings';
 export type RightPanelTab = 'codex' | 'inspector';
@@ -279,7 +280,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const state = get();
     const note = state.notes.find((n) => n.id === id);
     if (note?.filePath && window.mushin) {
-      window.mushin.writeNoteFile(note.filePath, content).catch(() => {});
+      recordDraftSnapshot(id, note.title, content);
+      window.mushin
+        .writeNoteFile(note.filePath, content)
+        .then((res) => {
+          if (res?.ok !== false) clearDraftSnapshot(id);
+        })
+        .catch(() => {});
     } else {
       persistSnapshot(state);
     }

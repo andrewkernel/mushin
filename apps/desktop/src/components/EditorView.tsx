@@ -56,6 +56,12 @@ import {
   linkFirstUnlinkedMention,
 } from '../lib/backlinks';
 import {
+  clearDraftSnapshot,
+  findRecoverableDraft,
+  formatDraftAge,
+  type DraftSnapshot,
+} from '../lib/draftJournal';
+import {
   computeLineDelta,
   listSnapshots,
   saveSnapshot,
@@ -269,6 +275,19 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
     }, 20);
     return () => window.clearTimeout(timer);
   }, [ambientEnabled, activeContent, activeCursorLine, dismissedIntentId]);
+
+  const [recoverableDraft, setRecoverableDraft] = useState<DraftSnapshot | null>(null);
+  const activeContentRef = useRef(activeContent || '');
+  activeContentRef.current = activeContent || '';
+
+  useEffect(() => {
+    if (!activeId) {
+      setRecoverableDraft(null);
+      return;
+    }
+    const draft = findRecoverableDraft(activeId, activeContentRef.current);
+    setRecoverableDraft(draft);
+  }, [activeId]);
 
   const acceptAmbientIntent = useCallback(() => {
     if (!ambientIntent || !activeId || activeContent === undefined) return;
@@ -953,6 +972,45 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
           >
             Finish &amp; Polish Lecture
           </button>
+        </div>
+      )}
+
+      {/* Crash-Safe Draft Recovery Banner */}
+      {recoverableDraft && (
+        <div className="no-print px-6 py-2 border-b border-amber-500/25 bg-amber-500/10 flex items-center justify-between gap-3 text-[12px] shrink-0">
+          <div className="flex items-center gap-2 text-amber-300 min-w-0">
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              Unsaved local draft found from{' '}
+              <span className="mono font-medium">{formatDraftAge(recoverableDraft.savedAt)}</span>.
+              Restore it?
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                updateNoteContent(note.id, recoverableDraft.content);
+                clearDraftSnapshot(note.id);
+                setRecoverableDraft(null);
+                showToast('Restored unsaved draft');
+              }}
+              className="h-6 px-2.5 rounded-[5px] bg-amber-500 text-black text-[11px] fw-510 hover:opacity-90 cursor-pointer"
+            >
+              Restore Draft
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearDraftSnapshot(note.id);
+                setRecoverableDraft(null);
+                showToast('Discarded recovery draft');
+              }}
+              className="h-6 px-2 rounded-[5px] border border-amber-500/30 text-amber-200 text-[11px] hover:bg-amber-500/15 cursor-pointer"
+            >
+              Discard
+            </button>
+          </div>
         </div>
       )}
 
