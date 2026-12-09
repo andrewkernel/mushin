@@ -546,7 +546,7 @@ export function registerAudioIpc(ipcMain: IpcMain): void {
               segments = parsed.transcription
                 .map((item: { timestamps?: { from?: string }; offsets?: { from?: number }; text?: string }) => {
                   const text = (item.text || '').trim();
-                  if (!text) return null;
+                  if (!text || /^\[?(?:BLANK_AUDIO|SILENCE|NO_SPEECH)\]?$/i.test(text)) return null;
                   let sec = 0;
                   if (typeof item.offsets?.from === 'number') {
                     sec = item.offsets.from / 1000;

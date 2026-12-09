@@ -410,6 +410,9 @@ export const AudioView: React.FC = () => {
           }));
           return [...merged, DEMO_RECORDING];
         });
+        if (mapped.length > 0) {
+          setActiveId((curr) => (curr === DEMO_ID ? mapped[0].id : curr));
+        }
       }
     } catch {
       // ignore IPC errors gracefully
@@ -895,9 +898,14 @@ export const AudioView: React.FC = () => {
         }
         showToast(
           savedMeta
-            ? `Saved recording locally (${savedMeta.enhancedPath ? 'Original + Enhanced WAV' : 'Original'})`
+            ? 'Recording saved — transcribing locally…'
             : 'Recording captured in session'
         );
+
+        // Automatically transcribe locally right after stopping so transcript appears immediately
+        if (savedMeta) {
+          void runLocalTranscription(newRec);
+        }
       };
 
       mediaRecorderRef.current = recorder;
@@ -1417,15 +1425,49 @@ export const AudioView: React.FC = () => {
             )}
           </div>
 
-          {activeRecording.transcript.length === 0 ? (
+          {recordingState !== 'idle' ? (
+            <div className="p-5 rounded-[10px] border border-[var(--accent)]/40 bg-[var(--surface)] text-center space-y-2">
+              <div className="inline-flex items-center gap-2 text-[13px] fw-510 text-[var(--fg)]">
+                <span className="w-2 h-2 rounded-full bg-[#ef4444] animate-pulse" />
+                <span>
+                  {recordingState === 'recording' ? 'Listening & capturing microphone…' : 'Recording paused'}
+                </span>
+              </div>
+              <p className="text-[12px] text-[var(--muted)]">
+                Your timestamped transcript will be generated automatically as soon as you click{' '}
+                <span className="fw-510 text-[var(--fg-2)]">Stop</span>.
+              </p>
+            </div>
+          ) : saving || transcribing ? (
+            <div className="p-5 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] text-center space-y-2">
+              <div className="inline-flex items-center gap-2 text-[13px] fw-510 text-[var(--fg)]">
+                <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
+                <span>{saving ? 'Enhancing audio & saving WAV…' : 'Transcribing lecture locally with Whisper…'}</span>
+              </div>
+              <p className="text-[12px] text-[var(--muted)]">
+                Running 100% offline on your device. Transcript will appear here momentarily.
+              </p>
+            </div>
+          ) : activeRecording.transcript.length === 0 ? (
             <div className="p-5 rounded-[10px] border border-dashed border-[var(--border)] bg-[var(--surface)] text-center space-y-2">
               <p className="text-[13px] text-[var(--fg-2)]">
                 No transcript yet for <span className="fw-510 text-[var(--fg)]">{activeRecording.title}</span>.
               </p>
               <p className="text-[12px] text-[var(--muted)]">
                 Click <span className="fw-510 text-[var(--fg-2)]">Transcribe Local</span> to run local Whisper, or{' '}
-                <span className="fw-510 text-[var(--fg-2)]">Transcribe & Generate Note</span> to open a timestamped note.
+                <span className="fw-510 text-[var(--fg-2)]">Transcribe &amp; Generate Note</span> to open a timestamped note.
               </p>
+              {!activeRecording.isDemo && (
+                <button
+                  type="button"
+                  onClick={() => void runLocalTranscription(activeRecording)}
+                  className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-[12px] fw-510 cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>Transcribe This Recording Now</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-1.5">
