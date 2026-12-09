@@ -236,6 +236,28 @@ export function detectAmbientIntent(
   if (!targetLine || targetLine.length < 3) return null;
   if (targetLine.startsWith('$$') || targetLine.startsWith('|')) return null;
 
+  // 0. Dynamic function plotter with explicit expression:
+  //    "graph 3x^2 + 2", "create a graph for 3x^2 + 2", "plot y = sin(x)/x", "sketch f(x) = x^3 - 2x"
+  const plotExprMatch = targetLine.match(
+    /\b(?:graph|plot|sketch)\s+(?:(?:for|of)\s+)?(?:(?:y|f\s*\(\s*x\s*\))\s*=\s*)?([A-Za-z0-9+\-*/^(). ]{2,42})$/i
+  );
+  if (plotExprMatch) {
+    const rawExpr = plotExprMatch[1].trim().replace(/[?.!,;]+$/, '').trim();
+    const looksLikeFormula =
+      /[0-9^*/+-]/.test(rawExpr) &&
+      !/\b(?:this|the|function|curve|graph|please|now|here)\b/i.test(rawExpr);
+    if (looksLikeFormula) {
+      return {
+        id: `artifact-plot-${rawExpr}`,
+        kind: 'artifact',
+        artifactId: 'plot',
+        title: `Plot y = ${rawExpr}`,
+        subtitle: 'Interactive function plotter with auto-scaled axes',
+        insertMarkdown: `:::artifact plot ${rawExpr}`,
+      };
+    }
+  }
+
   // 1. Dynamic natural-language math intents (including standalone `sqrt`, `integral`, `derivative`, `sum`, `limit`)
   const sqrtExprMatch = targetLine.match(/\b(?:sqrt|square\s+root)\s*(?:of\s+)?\(?([A-Za-z0-9+\-*/^ ]{1,28})\)?$/i);
   if (sqrtExprMatch && sqrtExprMatch[1].trim().length >= 1) {

@@ -684,6 +684,9 @@ test('ambientIntent: skims active cursor line for standalone sqrt, graph, labs, 
   const bareGraph = ambientIntent.detectAmbientIntent('# Note\nSome bottom text', 'graph');
   assert.ok(bareGraph && bareGraph.artifactId === 'plot');
 
+  const customPlot = ambientIntent.detectAmbientIntent('# Note', 'create a graph for 3x^2 + 2');
+  assert.ok(customPlot && customPlot.artifactId === 'plot' && customPlot.insertMarkdown === ':::artifact plot 3x^2 + 2');
+
   const g = ambientIntent.detectAmbientIntent('# Calc\nLet us graph the function now');
   assert.ok(g && g.artifactId === 'plot');
 

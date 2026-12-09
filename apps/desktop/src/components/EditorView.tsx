@@ -248,7 +248,7 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
     return () => window.clearInterval(id);
   }, [lectureMode, lectureRunning]);
 
-  // Debounced 160ms Ambient Intent Skimmer on the live cursor line (works anywhere in the note)
+  // Instant 20ms Ambient Intent Skimmer on the live cursor line (works anywhere in the note)
   useEffect(() => {
     if (!ambientEnabled || !activeContent) {
       setAmbientIntent(null);
@@ -261,7 +261,7 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
       } else {
         setAmbientIntent(detected);
       }
-    }, 160);
+    }, 20);
     return () => window.clearTimeout(timer);
   }, [ambientEnabled, activeContent, activeCursorLine, dismissedIntentId]);
 

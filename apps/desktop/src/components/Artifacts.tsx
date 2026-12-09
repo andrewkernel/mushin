@@ -27,6 +27,7 @@ import {
 
 interface ArtifactProps {
   onExport?: () => void;
+  initialExpr?: string;
 }
 
 export const ProjectileArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
@@ -294,18 +295,40 @@ const PLOT_PRESETS = [
   { label: 'Sinc', f1: 'sin(2*x) / (2*x)', f2: 'cos(x) * 0.5' },
 ];
 
-export const FunctionPlotArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
-  const [expr1, setExpr1] = useState(PLOT_PRESETS[0].f1);
-  const [expr2, setExpr2] = useState(PLOT_PRESETS[0].f2);
-  const [domain, setDomain] = useState(8);
+export const FunctionPlotArtifact: React.FC<ArtifactProps> = ({ onExport, initialExpr }) => {
+  const cleanInitial = initialExpr?.trim() || '';
+  const [expr1, setExpr1] = useState(cleanInitial || PLOT_PRESETS[0].f1);
+  const [expr2, setExpr2] = useState(cleanInitial ? '' : PLOT_PRESETS[0].f2);
+  const [domain, setDomain] = useState(cleanInitial ? 5 : 8);
   const [hoverX, setHoverX] = useState<number | null>(null);
 
   const w = 520;
   const h = 210;
-  const yMax = Math.max(1.8, domain * 0.35);
 
   const compiled1 = useMemo(() => compileMathFn(expr1), [expr1]);
   const compiled2 = useMemo(() => (expr2.trim() ? compileMathFn(expr2) : { fn: null }), [expr2]);
+
+  // Auto-scale Y range so polynomials like 3x^2 + 2 frame cleanly instead of clipping off-screen
+  const yMax = useMemo(() => {
+    let peak = Math.max(1.8, domain * 0.35);
+    const fns = [compiled1.fn, compiled2.fn].filter((f): f is (x: number) => number => Boolean(f));
+    if (fns.length > 0) {
+      const samples: number[] = [];
+      for (const fn of fns) {
+        for (let i = 0; i <= 60; i++) {
+          const x = -domain + (2 * domain * i) / 60;
+          const y = Math.abs(fn(x));
+          if (Number.isFinite(y) && y < 1e5) samples.push(y);
+        }
+      }
+      if (samples.length > 0) {
+        samples.sort((a, b) => a - b);
+        const p92 = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.92))];
+        peak = Math.max(1.8, Math.min(1e5, p92 * 1.18));
+      }
+    }
+    return peak;
+  }, [compiled1.fn, compiled2.fn, domain]);
 
   const buildPath = React.useCallback(
     (fn: ((x: number) => number) | null) => {

@@ -144,8 +144,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit | chem | regress | complex | surface3d | vectorfield | quantum | optics | algo
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact <kind> [optional expr]
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo)(?:\s+(.+))?$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -169,6 +169,7 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'quantum'
             | 'optics'
             | 'algo',
+          artifactExpr: (artifactMatch[2] ?? '').trim(),
         },
       });
       i++;
@@ -397,7 +398,8 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
         const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo'].includes(rawKind)
           ? rawKind
           : 'projectile';
-        out.push(`:::artifact ${kind}`);
+        const rawExpr = String(block.attrs?.artifactExpr ?? '').trim();
+        out.push(rawExpr ? `:::artifact ${kind} ${rawExpr}` : `:::artifact ${kind}`);
         break;
       }
       case 'inlineImage': {
@@ -774,6 +776,7 @@ const BlockMathNodeView: React.FC<NodeViewProps> = ({ node, getPos, selected, ex
 
 const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, extension }) => {
   const rawType = String(node.attrs.artifactType || 'projectile');
+  const rawExpr = String(node.attrs.artifactExpr || '').trim();
   const callbacksRef = extension.options.callbacksRef as React.MutableRefObject<EditorCallbacks>;
 
   return (
@@ -781,7 +784,7 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
       {rawType === 'svd' ? (
         <SvdArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'plot' ? (
-        <FunctionPlotArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+        <FunctionPlotArtifact initialExpr={rawExpr || undefined} onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'diagram' ? (
         <DiagramArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'compute' ? (
@@ -937,6 +940,11 @@ function createCustomExtensions(callbacksRef: React.MutableRefObject<EditorCallb
           default: 'projectile',
           parseHTML: (el) => el.getAttribute('data-artifact-type') || 'projectile',
           renderHTML: (attrs) => ({ 'data-artifact-type': attrs.artifactType }),
+        },
+        artifactExpr: {
+          default: '',
+          parseHTML: (el) => el.getAttribute('data-artifact-expr') || '',
+          renderHTML: (attrs) => (attrs.artifactExpr ? { 'data-artifact-expr': attrs.artifactExpr } : {}),
         },
       };
     },
