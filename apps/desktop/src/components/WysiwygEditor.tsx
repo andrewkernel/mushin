@@ -51,9 +51,12 @@ import {
   DiagramArtifact,
   FourierArtifact,
   FunctionPlotArtifact,
+  GraphAlgoArtifact,
   MatrixArtifact,
+  OpticsArtifact,
   ProbabilityArtifact,
   ProjectileArtifact,
+  QuantumArtifact,
   RegressionArtifact,
   Surface3DArtifact,
   SvdArtifact,
@@ -141,8 +144,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit | chem | regress | complex | surface3d | vectorfield
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit | chem | regress | complex | surface3d | vectorfield | quantum | optics | algo
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -162,7 +165,10 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'regress'
             | 'complex'
             | 'surface3d'
-            | 'vectorfield',
+            | 'vectorfield'
+            | 'quantum'
+            | 'optics'
+            | 'algo',
         },
       });
       i++;
@@ -388,7 +394,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo'].includes(rawKind)
           ? rawKind
           : 'projectile';
         out.push(`:::artifact ${kind}`);
@@ -614,6 +620,30 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <TrendingUp className="w-4 h-4" />,
   },
   {
+    id: 'quantum',
+    command: '/quantum',
+    title: '1D Quantum Wavefunction Lab',
+    description: 'Particle-in-a-box & Harmonic Oscillator eigenstates + superposition',
+    keywords: ['quantum', 'wavefunction', 'psi', 'schrodinger', 'box', 'harmonic', 'physics', 'artifact'],
+    icon: <Waves className="w-4 h-4" />,
+  },
+  {
+    id: 'optics',
+    command: '/optics',
+    title: 'Thin Lens & Ray Optics Bench',
+    description: 'Converging/diverging lens ray tracer with real/virtual image solver',
+    keywords: ['optics', 'lens', 'ray', 'focal', 'magnification', 'physics', 'artifact'],
+    icon: <SlidersHorizontal className="w-4 h-4" />,
+  },
+  {
+    id: 'algo',
+    command: '/algo',
+    title: 'Graph Algorithm Visualizer',
+    description: 'Step-by-step BFS, DFS, Dijkstra, and A* shortest-path trace',
+    keywords: ['algo', 'graph', 'bfs', 'dfs', 'dijkstra', 'astar', 'cs', 'shortest', 'artifact'],
+    icon: <Sparkles className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -776,6 +806,12 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <Surface3DArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'vectorfield' ? (
         <VectorFieldArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'quantum' ? (
+        <QuantumArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'optics' ? (
+        <OpticsArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'algo' ? (
+        <GraphAlgoArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1660,6 +1696,36 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'vectorfield' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'quantum': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'quantum' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'optics': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'optics' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'algo': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'algo' } },
             { type: 'paragraph' },
           ])
           .run();

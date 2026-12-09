@@ -98,6 +98,24 @@ export const StudyPlannerView: React.FC = () => {
           </span>
         </div>
 
+        {/* Daily STEM Study Prompt Banner */}
+        <div className="px-4 py-2.5 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface)] flex items-center justify-between gap-3 text-[12px]">
+          <span className="text-[var(--fg-2)] italic">
+            “
+            {[
+              'What I cannot create, I do not understand. — Richard Feynman',
+              'In mathematics you do not understand things. You just get used to them. — John von Neumann',
+              'An equation means nothing to me unless it expresses a thought of God. — Srinivasa Ramanujan',
+              'If you cannot explain it simply, you do not understand it well enough. — Albert Einstein',
+              'Science is what we understand well enough to explain to a computer. — Donald Knuth',
+              'The book of nature is written in the language of mathematics. — Galileo Galilei',
+              'Nothing in life is to be feared, it is only to be understood. — Marie Curie',
+            ][new Date().getDate() % 7]}
+            ”
+          </span>
+          <span className="mono text-[10px] uppercase tracking-[0.06em] text-[var(--meta)] shrink-0">Daily Focus</span>
+        </div>
+
         {/* Add Upcoming Exam / Assignment */}
         <form onSubmit={handleAdd} className="shell-outer">
           <div className="px-3.5 py-2 text-[11.5px] fw-510 text-[var(--fg)] flex items-center gap-1.5">

@@ -16,6 +16,14 @@ import {
   type SurfacePresetId,
   type VectorFieldPresetId,
 } from '../lib/surface3dMath';
+import { computeQuantumState, type QuantumPotential } from '../lib/quantumMath';
+import { solveThinLens, type LensKind } from '../lib/opticsMath';
+import {
+  GRAPH_ALGO_PRESETS,
+  runGraphAlgorithm,
+  type GraphAlgoKind,
+  type GraphPresetId,
+} from '../lib/graphAlgoMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -2060,6 +2068,402 @@ export const VectorFieldArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
 
         <div className="mono text-[11px] text-[var(--muted)] pt-2 border-t border-[var(--border-soft)]">
           System: <strong className="text-[var(--fg)]">{VF_LABELS[preset].eq}</strong> · RK4 trajectory from ({x0.toFixed(1)}, {y0.toFixed(1)})
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const QuantumArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [potential, setPotential] = useState<QuantumPotential>('box');
+  const [n1, setN1] = useState(2);
+  const [superpose, setSuperpose] = useState(false);
+  const [n2, setN2] = useState(3);
+  const [phase, setPhase] = useState(0);
+  const [lengthL, setLengthL] = useState(4);
+
+  const state = useMemo(
+    () => computeQuantumState(potential, n1, superpose ? n2 : null, lengthL, phase, 120),
+    [potential, n1, superpose, n2, lengthL, phase]
+  );
+
+  const { psiPath, probPath, expXSvg } = useMemo(() => {
+    const xMin = potential === 'box' ? 0 : -4.2;
+    const xMax = potential === 'box' ? lengthL : 4.2;
+    const maxAbsPsi = Math.max(0.5, ...state.samples.map((s) => Math.abs(s.psi)));
+    const maxProb = Math.max(0.25, ...state.samples.map((s) => s.prob));
+    const toX = (x: number) => 36 + ((x - xMin) / (xMax - xMin)) * 448;
+    const toPsiY = (v: number) => 112 - (v / maxAbsPsi) * 62;
+    const toProbY = (v: number) => 186 - (v / maxProb) * 120;
+
+    const psiPts = state.samples.map((s, i) => `${i === 0 ? 'M' : 'L'} ${toX(s.x).toFixed(1)} ${toPsiY(s.psi).toFixed(1)}`).join(' ');
+    const probPts =
+      `M ${toX(xMin).toFixed(1)} 186 ` +
+      state.samples.map((s) => `L ${toX(s.x).toFixed(1)} ${toProbY(s.prob).toFixed(1)}`).join(' ') +
+      ` L ${toX(xMax).toFixed(1)} 186 Z`;
+
+    return { psiPath: psiPts, probPath: probPts, expXSvg: toX(state.expectationX) };
+  }, [state, potential, lengthL]);
+
+  return (
+    <div className="my-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden select-none">
+      <div className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--rail)] flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] uppercase tracking-[0.07em] fw-510 text-[var(--fg)]">1D Quantum Wavefunction Lab</span>
+          <div className="flex items-center gap-1">
+            {(['box', 'harmonic'] as QuantumPotential[]).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPotential(p)}
+                className={`px-2 py-0.5 rounded-[5px] text-[10.5px] cursor-pointer ${
+                  potential === p ? 'bg-[var(--accent)] text-[var(--accent-on)]' : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+                }`}
+              >
+                {p === 'box' ? 'Infinite Well' : 'Harmonic Osc.'}
+              </button>
+            ))}
+          </div>
+        </div>
+        {onExport && (
+          <button
+            type="button"
+            onClick={onExport}
+            className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+          >
+            <Download className="w-3 h-3" /> Export
+          </button>
+        )}
+      </div>
+
+      <div className="p-4 space-y-3">
+        <svg viewBox="0 0 520 204" className="w-full h-[196px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1="36" y1="186" x2="484" y2="186" stroke="var(--border)" />
+          <line x1="36" y1="112" x2="484" y2="112" stroke="var(--border-soft)" strokeDasharray="3 3" />
+          <path d={probPath} fill="var(--accent)" fillOpacity="0.18" stroke="none" />
+          <path d={psiPath} fill="none" stroke="var(--accent)" strokeWidth="2.2" />
+          <line x1={expXSvg} y1="24" x2={expXSvg} y2="186" stroke="#10b981" strokeWidth="1.5" strokeDasharray="4 3" />
+          <text x={Math.min(435, expXSvg + 6)} y="36" fill="#10b981" fontSize="10" className="mono">
+            ⟨x⟩ = {state.expectationX.toFixed(2)}
+          </text>
+          <text x="42" y="24" fill="var(--muted)" fontSize="10" className="mono">
+            ψ(x) curve · |ψ(x)|² shaded
+          </text>
+        </svg>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11.5px]">
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Quantum n₁</span>
+              <span className="mono text-[var(--fg)]">{n1}</span>
+            </div>
+            <input type="range" min={1} max={7} step={1} value={n1} onChange={(e) => setN1(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+          {potential === 'box' && (
+            <label className="space-y-1">
+              <div className="flex justify-between text-[var(--muted)]">
+                <span>Box width L</span>
+                <span className="mono text-[var(--fg)]">{lengthL.toFixed(1)}</span>
+              </div>
+              <input type="range" min={1} max={8} step={0.5} value={lengthL} onChange={(e) => setLengthL(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+            </label>
+          )}
+          <label className="flex items-center gap-2 text-[var(--fg-2)] cursor-pointer">
+            <input type="checkbox" checked={superpose} onChange={(e) => setSuperpose(e.target.checked)} className="accent-[var(--accent)]" />
+            <span>Superpose n₂={n2}</span>
+          </label>
+          {superpose && (
+            <label className="space-y-1">
+              <div className="flex justify-between text-[var(--muted)]">
+                <span>Phase φ (rad)</span>
+                <span className="mono text-[var(--fg)]">{phase.toFixed(2)}</span>
+              </div>
+              <input type="range" min={0} max={6.28} step={0.1} value={phase} onChange={(e) => setPhase(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+            </label>
+          )}
+          {superpose && (
+            <label className="space-y-1">
+              <div className="flex justify-between text-[var(--muted)]">
+                <span>State n₂</span>
+                <span className="mono text-[var(--fg)]">{n2}</span>
+              </div>
+              <input type="range" min={1} max={7} step={1} value={n2} onChange={(e) => setN2(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+            </label>
+          )}
+        </div>
+
+        <div className="mono text-[11px] text-[var(--muted)] pt-2 border-t border-[var(--border-soft)] flex flex-wrap gap-x-4 gap-y-1">
+          <span>Energy: <strong className="text-[var(--fg)]">{potential === 'box' ? `${state.energyRatio} E₁` : `${state.energyRatio.toFixed(1)} ℏω`}</strong></span>
+          <span>Nodes: <strong className="text-[var(--fg)]">{state.nodes}</strong></span>
+          <span>⟨x⟩: <strong className="text-[var(--fg)]">{state.expectationX.toFixed(3)}</strong></span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const OpticsArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [kind, setKind] = useState<LensKind>('converging');
+  const [fMag, setFMag] = useState(6);
+  const [dO, setDO] = useState(11);
+  const [hO, setHO] = useState(3);
+
+  const res = useMemo(() => solveThinLens(kind, fMag, dO, hO), [kind, fMag, dO, hO]);
+
+  const cx = 260;
+  const cy = 110;
+  const scaleX = 11;
+  const scaleY = 14;
+  const objX = cx - dO * scaleX;
+  const objTopY = cy - hO * scaleY;
+  const fRightX = cx + res.focalLength * scaleX;
+  const fLeftX = cx - res.focalLength * scaleX;
+  const imgX = res.imageDistance !== null ? Math.max(16, Math.min(504, cx + res.imageDistance * scaleX)) : null;
+  const imgTopY = res.imageHeight !== null ? Math.max(14, Math.min(206, cy - res.imageHeight * scaleY)) : null;
+
+  return (
+    <div className="my-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden select-none">
+      <div className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--rail)] flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] uppercase tracking-[0.07em] fw-510 text-[var(--fg)]">Thin Lens &amp; Ray Optics Bench</span>
+          <div className="flex items-center gap-1">
+            {(['converging', 'diverging'] as LensKind[]).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setKind(k)}
+                className={`px-2 py-0.5 rounded-[5px] text-[10.5px] cursor-pointer capitalize ${
+                  kind === k ? 'bg-[var(--accent)] text-[var(--accent-on)]' : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+                }`}
+              >
+                {k}
+              </button>
+            ))}
+          </div>
+        </div>
+        {onExport && (
+          <button type="button" onClick={onExport} className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer">
+            <Download className="w-3 h-3" /> Export
+          </button>
+        )}
+      </div>
+
+      <div className="p-4 space-y-3">
+        <svg viewBox="0 0 520 220" className="w-full h-[200px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          {/* Optical axis */}
+          <line x1="12" y1={cy} x2="508" y2={cy} stroke="var(--border)" strokeDasharray="4 4" />
+          {/* Lens */}
+          <line x1={cx} y1="22" x2={cx} y2="198" stroke="#60a5fa" strokeWidth="3" />
+          {/* Focal points */}
+          <circle cx={fLeftX} cy={cy} r="3.5" fill="#f59e0b" />
+          <circle cx={fRightX} cy={cy} r="3.5" fill="#f59e0b" />
+          <text x={fLeftX - 5} y={cy + 15} fill="#f59e0b" fontSize="10" className="mono">F</text>
+          <text x={fRightX - 5} y={cy + 15} fill="#f59e0b" fontSize="10" className="mono">F′</text>
+          {/* Object arrow */}
+          <line x1={objX} y1={cy} x2={objX} y2={objTopY} stroke="#10b981" strokeWidth="2.8" />
+          <circle cx={objX} cy={objTopY} r="3.5" fill="#10b981" />
+          {/* Principal rays */}
+          <line x1={objX} y1={objTopY} x2={cx} y2={objTopY} stroke="#f59e0b" strokeWidth="1.4" />
+          {imgX !== null && imgTopY !== null && (
+            <>
+              <line x1={cx} y1={objTopY} x2={imgX} y2={imgTopY} stroke="#f59e0b" strokeWidth="1.4" strokeDasharray={res.isReal ? undefined : '4 3'} />
+              <line x1={objX} y1={objTopY} x2={imgX} y2={imgTopY} stroke="var(--accent)" strokeWidth="1.4" strokeDasharray={res.isReal ? undefined : '4 3'} />
+              {/* Image arrow */}
+              <line x1={imgX} y1={cy} x2={imgX} y2={imgTopY} stroke="#ec4899" strokeWidth="2.8" strokeDasharray={res.isReal ? undefined : '3 2'} />
+              <circle cx={imgX} cy={imgTopY} r="3.5" fill="#ec4899" />
+            </>
+          )}
+        </svg>
+
+        <div className="grid grid-cols-3 gap-3 text-[11.5px]">
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Focal |f|</span>
+              <span className="mono text-[var(--fg)]">{fMag.toFixed(1)} cm</span>
+            </div>
+            <input type="range" min={2} max={12} step={0.5} value={fMag} onChange={(e) => setFMag(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Object dₒ</span>
+              <span className="mono text-[var(--fg)]">{dO.toFixed(1)} cm</span>
+            </div>
+            <input type="range" min={1.5} max={20} step={0.5} value={dO} onChange={(e) => setDO(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Height hₒ</span>
+              <span className="mono text-[var(--fg)]">{hO.toFixed(1)} cm</span>
+            </div>
+            <input type="range" min={1} max={5} step={0.5} value={hO} onChange={(e) => setHO(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+        </div>
+
+        <div className="mono text-[11px] text-[var(--muted)] pt-2 border-t border-[var(--border-soft)] flex flex-wrap gap-x-4 gap-y-1">
+          <span>dᵢ: <strong className="text-[var(--fg)]">{res.imageDistance !== null ? `${res.imageDistance.toFixed(2)} cm` : '∞'}</strong></span>
+          <span>M: <strong className="text-[var(--fg)]">{res.magnification !== null ? `${res.magnification.toFixed(2)}×` : '∞'}</strong></span>
+          <span className="text-[var(--fg)]">{res.summary}</span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const GraphAlgoArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [presetId, setPresetId] = useState<GraphPresetId>('diamond');
+  const [algo, setAlgo] = useState<GraphAlgoKind>('dijkstra');
+  const [stepIdx, setStepIdx] = useState(0);
+
+  const preset = useMemo(
+    () => GRAPH_ALGO_PRESETS.find((p) => p.id === presetId) ?? GRAPH_ALGO_PRESETS[0],
+    [presetId]
+  );
+
+  const trace = useMemo(() => runGraphAlgorithm(preset, algo), [preset, algo]);
+  const clampedIdx = Math.min(stepIdx, Math.max(0, trace.steps.length - 1));
+  const curStep = trace.steps[clampedIdx];
+  const isFinal = clampedIdx === trace.steps.length - 1;
+
+  const nodeMap = useMemo(() => new Map(preset.nodes.map((n) => [n.id, n])), [preset]);
+  const pathEdgeSet = useMemo(() => {
+    const set = new Set<string>();
+    for (let i = 0; i < trace.shortestPath.length - 1; i++) {
+      const a = trace.shortestPath[i];
+      const b = trace.shortestPath[i + 1];
+      set.add(`${a}-${b}`);
+      set.add(`${b}-${a}`);
+    }
+    return set;
+  }, [trace.shortestPath]);
+
+  return (
+    <div className="my-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden select-none">
+      <div className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--rail)] flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[11px] uppercase tracking-[0.07em] fw-510 text-[var(--fg)]">Graph Algorithm Visualizer</span>
+          <div className="flex items-center gap-1">
+            {(['bfs', 'dfs', 'dijkstra', 'astar'] as GraphAlgoKind[]).map((a) => (
+              <button
+                key={a}
+                type="button"
+                onClick={() => {
+                  setAlgo(a);
+                  setStepIdx(0);
+                }}
+                className={`px-2 py-0.5 rounded-[5px] text-[10.5px] uppercase cursor-pointer ${
+                  algo === a ? 'bg-[var(--accent)] text-[var(--accent-on)]' : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+                }`}
+              >
+                {a === 'astar' ? 'A*' : a}
+              </button>
+            ))}
+          </div>
+          <select
+            value={presetId}
+            onChange={(e) => {
+              setPresetId(e.target.value as GraphPresetId);
+              setStepIdx(0);
+            }}
+            className="text-[11px] bg-[var(--surface)] border border-[var(--border)] rounded-[5px] px-1.5 py-0.5 text-[var(--fg)]"
+          >
+            {GRAPH_ALGO_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>{p.label}</option>
+            ))}
+          </select>
+        </div>
+        {onExport && (
+          <button type="button" onClick={onExport} className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer">
+            <Download className="w-3 h-3" /> Export
+          </button>
+        )}
+      </div>
+
+      <div className="p-4 space-y-3">
+        <svg viewBox="0 0 465 215" className="w-full h-[196px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          {preset.edges.map((e, i) => {
+            const a = nodeMap.get(e.from);
+            const b = nodeMap.get(e.to);
+            if (!a || !b) return null;
+            const onPath = isFinal && pathEdgeSet.has(`${e.from}-${e.to}`);
+            const mx = (a.x + b.x) / 2;
+            const my = (a.y + b.y) / 2;
+            return (
+              <g key={i}>
+                <line
+                  x1={a.x}
+                  y1={a.y}
+                  x2={b.x}
+                  y2={b.y}
+                  stroke={onPath ? '#10b981' : 'var(--border)'}
+                  strokeWidth={onPath ? 3 : 1.5}
+                />
+                <rect x={mx - 9} y={my - 8} width="18" height="15" rx="4" fill="var(--bg)" />
+                <text x={mx} y={my + 3} textAnchor="middle" fontSize="10" fill="var(--muted)" className="mono">
+                  {e.weight}
+                </text>
+              </g>
+            );
+          })}
+
+          {preset.nodes.map((n) => {
+            const isCurr = curStep?.current === n.id;
+            const isVisited = curStep?.visited.includes(n.id);
+            const isFrontier = curStep?.frontier.includes(n.id);
+            const dist = curStep?.distances[n.id];
+            const fill = isCurr
+              ? 'var(--accent)'
+              : isVisited
+                ? '#10b981'
+                : isFrontier
+                  ? '#f59e0b'
+                  : 'var(--surface-elevated)';
+            return (
+              <g key={n.id}>
+                <circle cx={n.x} cy={n.y} r="17" fill={fill} stroke="var(--border)" strokeWidth="1.5" />
+                <text
+                  x={n.x}
+                  y={n.y + 4}
+                  textAnchor="middle"
+                  fontSize="11.5"
+                  fontWeight="600"
+                  fill={isCurr || isVisited || isFrontier ? '#0b0b0c' : 'var(--fg)'}
+                  className="mono"
+                >
+                  {n.id}
+                </text>
+                <text x={n.x} y={n.y + 29} textAnchor="middle" fontSize="9.5" fill="var(--muted)" className="mono">
+                  {dist !== undefined && Number.isFinite(dist) ? `d=${dist}` : '∞'}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+
+        <div className="flex items-center gap-3 text-[11.5px]">
+          <span className="text-[var(--muted)] shrink-0">Step {clampedIdx + 1}/{trace.steps.length}</span>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0, trace.steps.length - 1)}
+            value={clampedIdx}
+            onChange={(e) => setStepIdx(Number(e.target.value))}
+            className="flex-1 accent-[var(--accent)]"
+          />
+          <button
+            type="button"
+            onClick={() => setStepIdx((s) => (s + 1) % trace.steps.length)}
+            className="px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--rail)] text-[var(--fg)] hover:bg-[var(--surface-elevated)] cursor-pointer text-[11px]"
+          >
+            Next →
+          </button>
+        </div>
+
+        <div className="mono text-[11px] text-[var(--muted)] pt-2 border-t border-[var(--border-soft)] flex flex-wrap justify-between gap-2">
+          <span>{curStep?.note}</span>
+          <span>
+            Path: <strong className="text-[var(--fg)]">{trace.shortestPath.join(' → ') || '—'}</strong>
+            {trace.totalCost !== null ? ` (cost ${trace.totalCost})` : ''}
+          </span>
         </div>
       </div>
     </div>

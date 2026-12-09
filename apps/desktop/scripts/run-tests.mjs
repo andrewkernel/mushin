@@ -48,6 +48,17 @@ const studyAnalytics = await loadTsModule('src/lib/studyAnalytics.ts');
 const surface3dMath = await loadTsModule('src/lib/surface3dMath.ts');
 const studyPlanner = await loadTsModule('src/lib/studyPlanner.ts');
 const vaultBundle = await loadTsModule('src/lib/vaultBundle.ts');
+const textTransforms = await loadTsModule('src/lib/textTransforms.ts');
+const periodicTable = await loadTsModule('src/lib/periodicTable.ts');
+const latexSnippets = await loadTsModule('src/lib/latexSnippets.ts');
+const quickCalc = await loadTsModule('src/lib/quickCalc.ts');
+const quantumMath = await loadTsModule('src/lib/quantumMath.ts');
+const opticsMath = await loadTsModule('src/lib/opticsMath.ts');
+const graphAlgoMath = await loadTsModule('src/lib/graphAlgoMath.ts');
+const vaultHealth = await loadTsModule('src/lib/vaultHealth.ts');
+const stemConstants = await loadTsModule('src/lib/stemConstants.ts');
+const mathSymbols = await loadTsModule('src/lib/mathSymbols.ts');
+const noteTemplates = await loadTsModule('src/lib/noteTemplates.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -473,4 +484,137 @@ test('vaultBundle: serializes and restores portable .mushin.json vault archives 
   assert.ok(bundle && bundle.notes.length === sampleVault.SAMPLE_NOTES.length);
   assert.equal(bundle.vaultName, 'MIT-STEM');
   assert.equal(vaultBundle.parseVaultBundle('{"bad":true}').bundle, null);
+});
+
+test('textTransforms: formats tables, normalizes LaTeX, polishes arrows, and generates TOC', () => {
+  const tbl = textTransforms.formatMarkdownTables('| A | B |\n|---|---|\n| 1 | 200 |');
+  assert.equal(tbl.tablesFormatted, 1);
+  assert.ok(tbl.content.includes('| 1   | 200 |'));
+
+  const lx = textTransforms.normalizeLatexDelimiters('Inline \\(x^2\\) and \\[E=mc^2\\]');
+  assert.equal(lx.fixes, 2);
+  assert.ok(lx.content.includes('$x^2$') && lx.content.includes('$$E=mc^2$$'));
+
+  const pol = textTransforms.polishTypography('A -> B and x <= y');
+  assert.ok(pol.content.includes('A → B') && pol.content.includes('x ≤ y'));
+
+  const toc = textTransforms.generateTableOfContents('# Title\n\n## Intro\n\n### Details');
+  assert.ok(toc.includes('## Contents') && toc.includes('- Intro') && toc.includes('  - Details'));
+});
+
+test('textTransforms: analyzes readability, extracts #tags, equations, and note flashcards', () => {
+  const md = '# Kinematics #physics #exam\n\nEnergy is $E = mc^2$.\n\n- [ ] Review\n- [x] Done\n\nImpulse :: Change in momentum\nQ: Unit of force?\nA: Newton (N)';
+  const stats = textTransforms.analyzeNoteReadability(md);
+  assert.equal(stats.equations, 1);
+  assert.equal(stats.openTasks, 1);
+  assert.equal(stats.doneTasks, 1);
+  assert.ok(stats.words > 10);
+
+  const tags = textTransforms.extractNoteTags(md);
+  assert.deepEqual(tags, ['exam', 'physics']);
+
+  const cards = textTransforms.parseFlashcardsFromNote(md);
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0].front, 'Impulse');
+  assert.equal(cards[1].back, 'Newton (N)');
+});
+
+test('periodicTable: searches elements, formats isotopes, and computes molar mass with parentheses', () => {
+  assert.ok(periodicTable.PERIODIC_ELEMENTS.length >= 45);
+  const au = periodicTable.searchElements('Au')[0];
+  assert.equal(au.z, 79);
+  assert.ok(periodicTable.formatIsotopeLatex(au).includes('_{79}'));
+
+  const h2so4 = periodicTable.computeMolarMass('H2SO4');
+  assert.ok(h2so4 && Math.abs(h2so4.totalMass - 98.072) < 0.1);
+
+  const caoh2 = periodicTable.computeMolarMass('Ca(OH)2');
+  assert.ok(caoh2 && Math.abs(caoh2.totalMass - 74.092) < 0.1);
+});
+
+test('latexSnippets: provides 25 categorized searchable LaTeX & proof templates', () => {
+  assert.ok(latexSnippets.LATEX_SNIPPETS.length >= 25);
+  const maxwell = latexSnippets.searchLatexSnippets('maxwell');
+  assert.ok(maxwell.length >= 1 && maxwell[0].id === 'maxwell');
+});
+
+test('quickCalc: evaluates math, unit conversion, base conversion, elements, molar mass, and constants', () => {
+  const m = quickCalc.evaluateQuickQuery('= 2 * 3 + 4');
+  assert.ok(m && m.kind === 'math' && m.insertText === '10');
+
+  const u = quickCalc.evaluateQuickQuery('100 km to m');
+  assert.ok(u && u.kind === 'unit' && u.value.includes('1.0000e+5'));
+
+  const b = quickCalc.evaluateQuickQuery('bin(42)');
+  assert.ok(b && b.kind === 'base' && b.value === '0b101010');
+
+  const h = quickCalc.evaluateQuickQuery('0xFF');
+  assert.ok(h && h.kind === 'base' && h.insertText === '255');
+
+  const el = quickCalc.evaluateQuickQuery('elem Au');
+  assert.ok(el && el.kind === 'element' && el.label.includes('Gold'));
+
+  const mw = quickCalc.evaluateQuickQuery('molar H2O');
+  assert.ok(mw && mw.kind === 'molar' && mw.value.startsWith('18.015'));
+
+  const c = quickCalc.evaluateQuickQuery('const planck');
+  assert.ok(c && c.kind === 'constant' && c.label.includes('Planck'));
+});
+
+test('quantumMath: computes 1D infinite well and harmonic oscillator eigenstates accurately', () => {
+  const box = quantumMath.computeQuantumState('box', 3, null, 4, 0, 100);
+  assert.equal(box.energyRatio, 9);
+  assert.equal(box.nodes, 2);
+  assert.ok(Math.abs(box.expectationX - 2) < 0.05);
+
+  const ho = quantumMath.computeQuantumState('harmonic', 1, null, 4, 0, 100);
+  assert.equal(ho.energyRatio, 0.5);
+  assert.ok(Math.abs(ho.expectationX) < 0.05);
+});
+
+test('opticsMath: solves thin-lens equation for real, virtual, and focal-point cases', () => {
+  const realImg = opticsMath.solveThinLens('converging', 5, 10, 2);
+  assert.ok(realImg.isReal && !realImg.isUpright);
+  assert.ok(Math.abs(realImg.imageDistance - 10) < 1e-4);
+  assert.ok(Math.abs(realImg.magnification - -1) < 1e-4);
+
+  const virtImg = opticsMath.solveThinLens('diverging', 5, 10, 2);
+  assert.ok(!virtImg.isReal && virtImg.isUpright);
+
+  const infImg = opticsMath.solveThinLens('converging', 5, 5, 2);
+  assert.equal(infImg.imageDistance, null);
+});
+
+test('graphAlgoMath: finds optimal weighted shortest path with Dijkstra and A*', () => {
+  const diamond = graphAlgoMath.GRAPH_ALGO_PRESETS[0];
+  const dij = graphAlgoMath.runGraphAlgorithm(diamond, 'dijkstra');
+  assert.equal(dij.totalCost, 9);
+  assert.deepEqual(dij.shortestPath, ['S', 'A', 'B', 'D', 'C', 'T']);
+
+  const astar = graphAlgoMath.runGraphAlgorithm(diamond, 'astar');
+  assert.equal(astar.totalCost, 9);
+  assert.ok(astar.steps.length >= 2);
+});
+
+test('vaultHealth: detects broken wikilinks, unbalanced LaTeX, stubs, and duplicate titles', () => {
+  const mockNotes = [
+    { id: '1', title: 'Alpha', folder: 'Physics', content: 'See [[MissingNote]] and $$E=mc^2', updatedAt: '', backlinks: [] },
+    { id: '2', title: 'Alpha', folder: 'Math', content: 'Short stub', updatedAt: '', backlinks: [] },
+  ];
+  const report = vaultHealth.analyzeVaultHealth(mockNotes);
+  assert.equal(report.brokenLinks.length, 1);
+  assert.equal(report.unbalancedLatex.length, 1);
+  assert.equal(report.duplicateTitles.length, 1);
+  assert.equal(report.stubNotes.length, 2);
+  assert.ok(report.score < 100);
+  const md = vaultHealth.formatVaultHealthMarkdown(report);
+  assert.ok(md.includes('Broken Wikilinks'));
+});
+
+test('expanded STEM libraries: 13 themes, 24 constants, 60+ symbols, 12 templates, 12 unit categories', () => {
+  assert.ok(themes.THEMES.length >= 13);
+  assert.ok(stemConstants.STEM_CONSTANTS.length >= 24);
+  assert.ok(mathSymbols.QUICK_MATH_SYMBOLS.length >= 60);
+  assert.ok(noteTemplates.STEM_NOTE_TEMPLATES.length >= 12);
+  assert.ok(Object.keys(unitConverter.UNIT_CATEGORIES).length >= 12);
 });

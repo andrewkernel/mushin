@@ -33,6 +33,7 @@ import {
   loadStudyLogs,
   recordStudyEvent,
 } from '../lib/studyAnalytics';
+import { parseFlashcardsFromNote } from '../lib/textTransforms';
 import { MathBlock } from './MathText';
 
 const InlineMathText: React.FC<{ text: string }> = ({ text }) => {
@@ -79,6 +80,8 @@ export const PracticeView: React.FC = () => {
   }, [storedEntry, activeNote]);
 
   const [studyTab, setStudyTab] = useState<'quiz' | 'exam' | 'flashcards'>('quiz');
+  const [reverseCards, setReverseCards] = useState(false);
+  const [cardSearch, setCardSearch] = useState('');
   const [examMinutes, setExamMinutes] = useState<5 | 10 | 20>(10);
   const [examStatus, setExamStatus] = useState<'setup' | 'active' | 'submitted'>('setup');
   const [examRemainingSec, setExamRemainingSec] = useState(600);
@@ -135,6 +138,29 @@ export const PracticeView: React.FC = () => {
     setCardIdx((i) => (i + 1) % Math.max(1, flashcards.length));
     showToast(`Scheduled next review in ${updated.intervalDays}d (EF ${updated.easeFactor})`);
   };
+
+  // Keyboard-first flashcard review: Space = flip, 1/2/3/4 = Again/Hard/Good/Easy
+  useEffect(() => {
+    if (studyTab !== 'flashcards' || flashcards.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setCardFlipped((f) => !f);
+      } else if (cardFlipped && e.key === '1') {
+        gradeFlashcard(1);
+      } else if (cardFlipped && e.key === '2') {
+        gradeFlashcard(3);
+      } else if (cardFlipped && e.key === '3') {
+        gradeFlashcard(4);
+      } else if (cardFlipped && e.key === '4') {
+        gradeFlashcard(5);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -626,58 +652,158 @@ export const PracticeView: React.FC = () => {
               </div>
             ) : (
               (() => {
-                const card = flashcards[Math.min(cardIdx, flashcards.length - 1)];
+                const filteredDeck = cardSearch.trim()
+                  ? flashcards.filter((c) =>
+                      `${c.front} ${c.back} ${c.sourceNote}`.toLowerCase().includes(cardSearch.trim().toLowerCase())
+                    )
+                  : flashcards;
+                const activeDeck = filteredDeck.length > 0 ? filteredDeck : flashcards;
+                const safeIdx = Math.min(cardIdx, activeDeck.length - 1);
+                const card = activeDeck[safeIdx];
+                const shownFront = reverseCards ? card.back : card.front;
+                const shownBack = reverseCards ? card.front : card.back;
+                const remainingCards = Math.max(0, activeDeck.length - safeIdx);
+                const etaMin = Math.max(1, Math.ceil((remainingCards * 12) / 60));
+
                 return (
-                  <div className="shell-outer">
-                    <div className="flex items-center justify-between px-3.5 py-2 text-[11.5px]">
-                      <span className="fw-510 text-[var(--fg)]">{card.sourceNote}</span>
-                      <span className="mono text-[var(--muted)]">
-                        Card {cardIdx + 1} / {flashcards.length} · EF {card.easeFactor} · Interval {card.intervalDays}d
+                  <div className="space-y-3">
+                    {/* Deck Controls: Search, Reverse Mode, Import from Note, ETA */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <input
+                          value={cardSearch}
+                          onChange={(e) => {
+                            setCardSearch(e.target.value);
+                            setCardIdx(0);
+                          }}
+                          placeholder="Search cards…"
+                          className="h-7 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] outline-none focus:border-[var(--accent)] w-40"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReverseCards((v) => !v);
+                            setCardFlipped(false);
+                          }}
+                          className={`h-7 px-2.5 rounded-[6px] border cursor-pointer ${
+                            reverseCards
+                              ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+                          }`}
+                        >
+                          Reverse: {reverseCards ? 'On' : 'Off'}
+                        </button>
+                        {activeNote && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const parsed = parseFlashcardsFromNote(activeNote.content);
+                              if (parsed.length === 0) {
+                                showToast('Add "Term :: Definition" or "Q: / A:" lines to your note to import');
+                                return;
+                              }
+                              const now = Date.now();
+                              const imported: Flashcard[] = parsed.map((p, idx) => ({
+                                id: `import-${activeNote.id}-${idx}-${now}`,
+                                sourceNote: activeNote.title,
+                                front: p.front,
+                                back: p.back,
+                                easeFactor: 2.5,
+                                intervalDays: 1,
+                                repetitions: 0,
+                                dueAt: now,
+                              }));
+                              imported.forEach((c) => persistSrsCard(c));
+                              setFlashcards((prev) => [...imported, ...prev]);
+                              setCardIdx(0);
+                              setCardFlipped(false);
+                              showToast(`Imported ${imported.length} flashcard(s) from "${activeNote.title}"`);
+                            }}
+                            className="h-7 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[var(--fg-2)] hover:text-[var(--fg)] cursor-pointer"
+                          >
+                            Import from Note
+                          </button>
+                        )}
+                      </div>
+                      <span className="mono text-[11px] text-[var(--meta)]">
+                        ~{etaMin}m left · Space flip · 1–4 rate
                       </span>
                     </div>
-                    <div className="shell-inner p-6 space-y-5">
-                      <div className="text-[15.5px] leading-relaxed text-[var(--fg)] fw-510">
-                        {card.front}
-                      </div>
 
-                      {!cardFlipped ? (
-                        <button
-                          onClick={() => setCardFlipped(true)}
-                          className="btn-tactile w-full py-2.5 rounded-[7px] text-[13px] fw-510"
-                          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
-                        >
-                          Reveal Answer
-                        </button>
-                      ) : (
-                        <div className="space-y-4 pt-3 border-t border-[var(--border-soft)]">
-                          {card.latex && (
-                            <div className="rounded-md border border-[var(--border-soft)] bg-[var(--bg)] px-4 py-4 text-center">
-                              <MathBlock latex={card.latex} display />
-                            </div>
-                          )}
-                          <p className="text-[14px] leading-relaxed text-[var(--fg-2)]">{card.back}</p>
+                    {/* Session Progress Bar */}
+                    <div className="h-1 w-full rounded-full bg-[var(--border-soft)] overflow-hidden">
+                      <div
+                        className="h-full bg-[var(--accent)] transition-all duration-200"
+                        style={{ width: `${Math.round(((safeIdx + 1) / activeDeck.length) * 100)}%` }}
+                      />
+                    </div>
 
-                          <div className="grid grid-cols-4 gap-2 pt-2">
-                            {(
-                              [
-                                { g: 1 as ReviewGrade, label: 'Again', sub: '1d' },
-                                { g: 3 as ReviewGrade, label: 'Hard', sub: 'Shorter' },
-                                { g: 4 as ReviewGrade, label: 'Good', sub: 'SM-2' },
-                                { g: 5 as ReviewGrade, label: 'Easy', sub: 'Longer' },
-                              ] as const
-                            ).map((opt) => (
-                              <button
-                                key={opt.g}
-                                onClick={() => gradeFlashcard(opt.g)}
-                                className="btn-quiet py-2 px-2 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-center"
-                              >
-                                <div className="text-[12.5px] fw-510 text-[var(--fg)]">{opt.label}</div>
-                                <div className="mono text-[10.5px] text-[var(--muted)]">{opt.sub}</div>
-                              </button>
-                            ))}
-                          </div>
+                    <div className="shell-outer">
+                      <div className="flex items-center justify-between px-3.5 py-2 text-[11.5px]">
+                        <span className="fw-510 text-[var(--fg)]">{card.sourceNote}</span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+                              window.speechSynthesis.cancel();
+                              const text = cardFlipped ? `${shownFront}. ${shownBack}` : shownFront;
+                              window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+                            }}
+                            className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                            title="Read card aloud offline"
+                          >
+                            Speak
+                          </button>
+                          <span className="mono text-[var(--muted)]">
+                            Card {safeIdx + 1} / {activeDeck.length} · EF {card.easeFactor} · {card.intervalDays}d
+                          </span>
                         </div>
-                      )}
+                      </div>
+                      <div className="shell-inner p-6 space-y-5">
+                        <div className="text-[15.5px] leading-relaxed text-[var(--fg)] fw-510">
+                          {shownFront}
+                        </div>
+
+                        {!cardFlipped ? (
+                          <button
+                            onClick={() => setCardFlipped(true)}
+                            className="btn-tactile w-full py-2.5 rounded-[7px] text-[13px] fw-510"
+                            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                          >
+                            Reveal Answer (Space)
+                          </button>
+                        ) : (
+                          <div className="space-y-4 pt-3 border-t border-[var(--border-soft)]">
+                            {card.latex && (
+                              <div className="rounded-md border border-[var(--border-soft)] bg-[var(--bg)] px-4 py-4 text-center">
+                                <MathBlock latex={card.latex} display />
+                              </div>
+                            )}
+                            <p className="text-[14px] leading-relaxed text-[var(--fg-2)]">{shownBack}</p>
+
+                            <div className="grid grid-cols-4 gap-2 pt-2">
+                              {(
+                                [
+                                  { g: 1 as ReviewGrade, label: 'Again', sub: '1 · 1d' },
+                                  { g: 3 as ReviewGrade, label: 'Hard', sub: '2 · Shorter' },
+                                  { g: 4 as ReviewGrade, label: 'Good', sub: '3 · SM-2' },
+                                  { g: 5 as ReviewGrade, label: 'Easy', sub: '4 · Longer' },
+                                ] as const
+                              ).map((opt) => (
+                                <button
+                                  key={opt.g}
+                                  onClick={() => gradeFlashcard(opt.g)}
+                                  className="btn-quiet py-2 px-2 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-center"
+                                >
+                                  <div className="text-[12.5px] fw-510 text-[var(--fg)]">{opt.label}</div>
+                                  <div className="mono text-[10.5px] text-[var(--muted)]">{opt.sub}</div>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

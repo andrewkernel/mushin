@@ -1,7 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Search, ShieldCheck, X } from 'lucide-react';
+import { Calculator, Check, Copy, CornerDownLeft, Search, ShieldCheck, X } from 'lucide-react';
 import { THEMES } from '../lib/themes';
+import { evaluateQuickQuery } from '../lib/quickCalc';
+import { searchLatexSnippets } from '../lib/latexSnippets';
+import {
+  appendEquationAppendix,
+  cleanupWhitespace,
+  deduplicateListItems,
+  extractOpenTodosSummary,
+  formatMarkdownTables,
+  generateTableOfContents,
+  normalizeLatexDelimiters,
+  polishTypography,
+  sortBulletLists,
+  stripMarkdownToPlainText,
+  toggleListStyle,
+} from '../lib/textTransforms';
+import { ambientAudio, type AmbientMode } from '../lib/ambientAudio';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 interface OverlaysProps {
@@ -28,7 +44,9 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
     updateNoteContent,
     setActiveNote,
     setMode,
+    themeId,
     setTheme,
+    toggleFocusMode,
     createNewNote,
     toastMessage,
     showToast,
@@ -47,6 +65,15 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         setQuickCaptureOpen(!quickCaptureOpen);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        toggleFocusMode();
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        const idx = THEMES.findIndex((t) => t.id === themeId);
+        const next = THEMES[(idx + 1) % THEMES.length];
+        setTheme(next.id);
+        showToast(`Theme → ${next.name}`);
       } else if (e.key === 'Escape') {
         setCommandPaletteOpen(false);
         setCodexModalOpen(false);
@@ -59,10 +86,14 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
   }, [
     commandPaletteOpen,
     quickCaptureOpen,
+    themeId,
     setCommandPaletteOpen,
     setCodexModalOpen,
     setShortcutsModalOpen,
     setQuickCaptureOpen,
+    toggleFocusMode,
+    setTheme,
+    showToast,
   ]);
 
   useEffect(() => {
@@ -78,21 +109,157 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
     }
   }, [commandPaletteOpen]);
 
+  const activeNote = useMemo(
+    () => notes.find((n) => n.id === activeNoteId) || notes[0] || null,
+    [notes, activeNoteId]
+  );
+
+  const quickCalc = useMemo(() => evaluateQuickQuery(query), [query]);
+
   const commands = useMemo(() => {
+    const runOnActive = (fn: (content: string) => { content: string; msg: string }) => {
+      if (!activeNote) {
+        showToast('No active note selected');
+        return;
+      }
+      const res = fn(activeNote.content);
+      updateNoteContent(activeNote.id, res.content);
+      showToast(res.msg);
+    };
+
+    const setAmbient = (mode: AmbientMode, label: string) => {
+      ambientAudio.setMode(mode);
+      showToast(mode === 'off' ? 'Ambient focus audio stopped' : `Ambient audio → ${label}`);
+    };
+
     const items: Array<{ label: string; group: string; run: () => void }> = [
       { label: 'New Note', group: 'Action', run: () => createNewNote() },
+      {
+        label: 'Duplicate Active Note',
+        group: 'Action',
+        run: () => {
+          if (!activeNote) return;
+          createNewNote(`${activeNote.title} (Copy)`, activeNote.folder, activeNote.content);
+          showToast(`Duplicated "${activeNote.title}"`);
+        },
+      },
       { label: 'Open Obsidian Vault / Local Folder…', group: 'Vault', run: onOpenVault },
       { label: 'Export Current Note as Portable Interactive HTML', group: 'Share', run: onExportHtml },
+      {
+        label: 'Copy Active Note as Clean Plain Text',
+        group: 'Share',
+        run: () => {
+          if (!activeNote) return;
+          void navigator.clipboard?.writeText(stripMarkdownToPlainText(activeNote.content));
+          showToast('Copied clean plain text to clipboard');
+        },
+      },
       { label: 'Open Knowledge Graph & Mind Map', group: 'View', run: () => setMode('graph') },
       { label: 'Open Lecture Audio Intelligence', group: 'View', run: () => setMode('audio') },
-      { label: 'Start Active Practice Session', group: 'View', run: () => setMode('practice') },
-      { label: 'Open Appearance & AI Provider Settings', group: 'View', run: () => setMode('settings') },
+      { label: 'Start Active Practice & Flashcards', group: 'View', run: () => setMode('practice') },
+      { label: 'Open Course & Exam Study Planner', group: 'View', run: () => setMode('planner') },
+      { label: 'Open Appearance, AI & Vault Health Settings', group: 'View', run: () => setMode('settings') },
+      { label: 'Toggle Zen / Distraction-Free Focus Mode (⌘⇧Z)', group: 'Focus', run: toggleFocusMode },
+      { label: 'Show Keyboard Shortcuts Cheat Sheet (⌘/)', group: 'Help', run: () => setShortcutsModalOpen(true) },
       { label: 'Manage ChatGPT / Codex Subscription Auth', group: 'AI', run: () => setCodexModalOpen(true) },
+      // Smart Text Transforms
+      {
+        label: 'Transform: Format Markdown Tables',
+        group: 'Clean',
+        run: () =>
+          runOnActive((c) => {
+            const r = formatMarkdownTables(c);
+            return { content: r.content, msg: r.tablesFormatted > 0 ? `Formatted ${r.tablesFormatted} table(s)` : 'No markdown tables found' };
+          }),
+      },
+      {
+        label: 'Transform: Fix & Normalize LaTeX Delimiters',
+        group: 'Clean',
+        run: () =>
+          runOnActive((c) => {
+            const r = normalizeLatexDelimiters(c);
+            return { content: r.content, msg: r.fixes > 0 ? `Normalized ${r.fixes} LaTeX delimiter(s)` : 'LaTeX delimiters already clean' };
+          }),
+      },
+      {
+        label: 'Transform: Polish Arrows & Math Typography (->, <=, !=)',
+        group: 'Clean',
+        run: () =>
+          runOnActive((c) => {
+            const r = polishTypography(c);
+            return { content: r.content, msg: r.replacements > 0 ? `Polished ${r.replacements} typographic symbol(s)` : 'Typography already polished' };
+          }),
+      },
+      {
+        label: 'Transform: Clean Trailing Whitespace & Blank Lines',
+        group: 'Clean',
+        run: () => runOnActive((c) => ({ content: cleanupWhitespace(c), msg: 'Cleaned whitespace & blank lines' })),
+      },
+      {
+        label: 'Transform: Sort Bullet Lists Alphabetically',
+        group: 'Clean',
+        run: () =>
+          runOnActive((c) => {
+            const r = sortBulletLists(c);
+            return { content: r.content, msg: r.sortedBlocks > 0 ? `Sorted ${r.sortedBlocks} bullet list(s)` : 'No bullet lists to sort' };
+          }),
+      },
+      {
+        label: 'Transform: Deduplicate Repeated List Items',
+        group: 'Clean',
+        run: () =>
+          runOnActive((c) => {
+            const r = deduplicateListItems(c);
+            return { content: r.content, msg: r.removed > 0 ? `Removed ${r.removed} duplicate item(s)` : 'No duplicate list items found' };
+          }),
+      },
+      {
+        label: 'Transform: Auto-Generate Table of Contents',
+        group: 'Clean',
+        run: () => runOnActive((c) => ({ content: generateTableOfContents(c), msg: 'Updated Table of Contents' })),
+      },
+      {
+        label: 'Transform: Append Equation Appendix to Bottom',
+        group: 'Clean',
+        run: () =>
+          runOnActive((c) => {
+            const r = appendEquationAppendix(c);
+            return { content: r.content, msg: r.count > 0 ? `Appended ${r.count} unique equation(s)` : 'No equations found in note' };
+          }),
+      },
+      {
+        label: 'Transform: Extract Open TODOs to Top Summary',
+        group: 'Clean',
+        run: () =>
+          runOnActive((c) => {
+            const r = extractOpenTodosSummary(c);
+            return { content: r.content, msg: r.count > 0 ? `Extracted ${r.count} open action item(s)` : 'No open checkboxes found' };
+          }),
+      },
+      {
+        label: 'Transform: Convert Lists to Checklists (- [ ])',
+        group: 'Clean',
+        run: () => runOnActive((c) => ({ content: toggleListStyle(c, 'checklist'), msg: 'Converted lists to checklists' })),
+      },
+      {
+        label: 'Transform: Convert Lists to Numbered (1. 2. 3.)',
+        group: 'Clean',
+        run: () => runOnActive((c) => ({ content: toggleListStyle(c, 'numbered'), msg: 'Converted lists to numbered' })),
+      },
+      // Ambient Focus Audio
+      { label: 'Ambient Audio: Brown Noise (Deep Focus)', group: 'Audio', run: () => setAmbient('brown', 'Brown Noise') },
+      { label: 'Ambient Audio: Rain on Glass', group: 'Audio', run: () => setAmbient('rain', 'Rain on Glass') },
+      { label: 'Ambient Audio: 40 Hz Gamma Binaural Beats', group: 'Audio', run: () => setAmbient('binaural-gamma', '40 Hz Gamma') },
+      { label: 'Ambient Audio: 14 Hz Beta Study Beats', group: 'Audio', run: () => setAmbient('binaural-beta', '14 Hz Beta') },
+      { label: 'Ambient Audio: 10 Hz Alpha Calm Beats', group: 'Audio', run: () => setAmbient('binaural-alpha', '10 Hz Alpha') },
+      { label: 'Ambient Audio: Stop Soundscape', group: 'Audio', run: () => setAmbient('off', 'Off') },
+      // Notes
       ...notes.map((n) => ({
         label: `Open Note: ${n.title}`,
         group: n.folder,
         run: () => setActiveNote(n.id),
       })),
+      // Themes
       ...THEMES.map((t) => ({
         label: `Theme → ${t.name}`,
         group: 'Theme',
@@ -101,16 +268,46 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
           showToast(`Switched theme to ${t.name}`);
         },
       })),
+      // LaTeX Snippets
+      ...searchLatexSnippets(query.trim() ? query : '').map((s) => ({
+        label: `Insert LaTeX: ${s.name}`,
+        group: `LaTeX · ${s.category}`,
+        run: () => {
+          if (!activeNote) return;
+          updateNoteContent(activeNote.id, `${activeNote.content.trimEnd()}\n\n${s.latex}\n`);
+          showToast(`Inserted ${s.name}`);
+        },
+      })),
     ];
 
-    if (!query.trim()) return items.slice(0, 12);
-    const q = query.toLowerCase();
-    return items.filter((i) => i.label.toLowerCase().includes(q) || i.group.toLowerCase().includes(q));
-  }, [query, notes, createNewNote, onOpenVault, onExportHtml, setMode, setCodexModalOpen, setActiveNote, setTheme, showToast]);
+    if (!query.trim()) return items.slice(0, 14);
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return items
+      .filter((i) => {
+        const hay = `${i.label} ${i.group}`.toLowerCase();
+        return terms.every((t) => hay.includes(t));
+      })
+      .slice(0, 24);
+  }, [
+    query,
+    notes,
+    activeNote,
+    createNewNote,
+    onOpenVault,
+    onExportHtml,
+    setMode,
+    setCodexModalOpen,
+    setShortcutsModalOpen,
+    setActiveNote,
+    setTheme,
+    toggleFocusMode,
+    updateNoteContent,
+    showToast,
+  ]);
 
   return (
     <>
-      {/* ⌘K Command Palette */}
+      {/* ⌘K Command Palette + Instant Calculator */}
       <AnimatePresence>
         {commandPaletteOpen && (
           <motion.div
@@ -119,7 +316,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
             onClick={() => setCommandPaletteOpen(false)}
-            className="fixed inset-0 z-50 flex items-start justify-center pt-[14vh] px-4"
+            className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4"
             style={{ backgroundColor: 'rgba(0,0,0,0.52)', backdropFilter: 'blur(4px)' }}
           >
             <motion.div
@@ -128,7 +325,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
               exit={{ opacity: 0, scale: 0.97, y: -6 }}
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="shell-outer w-full max-w-[480px] shadow-2xl"
+              className="shell-outer w-full max-w-[520px] shadow-2xl"
             >
               <div className="shell-inner overflow-hidden">
                 <div className="flex items-center gap-2.5 px-3.5 h-11 border-b border-[var(--border-soft)]">
@@ -137,11 +334,67 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
                     ref={inputRef}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Jump to note, switch theme, or run command…"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && quickCalc) {
+                        e.preventDefault();
+                        void navigator.clipboard?.writeText(quickCalc.insertText);
+                        showToast(`Copied ${quickCalc.value}`);
+                        setCommandPaletteOpen(false);
+                      } else if (e.key === 'Enter' && commands.length > 0) {
+                        e.preventDefault();
+                        commands[0].run();
+                        setCommandPaletteOpen(false);
+                      }
+                    }}
+                    placeholder="Jump, calculate (= 2*pi*6371), convert (100 km to mi), elem Au, molar H2SO4…"
                     className="w-full bg-transparent text-[13px] text-[var(--fg)] placeholder:text-[var(--meta)] outline-none"
                   />
                   <span className="kbd">ESC</span>
                 </div>
+
+                {/* Instant Calculator / Lookup Banner */}
+                {quickCalc && (
+                  <div className="mx-2 mt-2 p-2.5 rounded-[8px] border border-[var(--accent)]/40 bg-[var(--surface-elevated)] flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.06em] text-[var(--accent)] fw-510">
+                        <Calculator className="w-3 h-3" />
+                        <span>{quickCalc.kind} · {quickCalc.label}</span>
+                      </div>
+                      <div className="mono text-[15px] text-[var(--fg)] fw-510 truncate mt-0.5">{quickCalc.value}</div>
+                      {quickCalc.detail && (
+                        <div className="text-[11px] text-[var(--muted)] truncate">{quickCalc.detail}</div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(quickCalc.insertText);
+                          showToast(`Copied ${quickCalc.value}`);
+                          setCommandPaletteOpen(false);
+                        }}
+                        className="btn-quiet px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[11px] text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" /> Copy
+                      </button>
+                      {activeNote && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateNoteContent(activeNote.id, `${activeNote.content.trimEnd()}\n\n${quickCalc.insertText}\n`);
+                            showToast(`Inserted into "${activeNote.title}"`);
+                            setCommandPaletteOpen(false);
+                          }}
+                          className="btn-tactile px-2.5 py-1 rounded-[6px] text-[11px] fw-510 flex items-center gap-1 cursor-pointer"
+                          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                        >
+                          <CornerDownLeft className="w-3 h-3" /> Insert
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div className="max-h-72 overflow-y-auto p-1.5 space-y-0.5">
                   {commands.map((cmd, idx) => (
                     <button
@@ -156,8 +409,10 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
                       <span className="mono text-[10.5px] text-[var(--meta)] ml-2 shrink-0">{cmd.group}</span>
                     </button>
                   ))}
-                  {commands.length === 0 && (
-                    <div className="py-6 text-center text-[12px] text-[var(--muted)]">No matching commands</div>
+                  {commands.length === 0 && !quickCalc && (
+                    <div className="py-6 text-center text-[12px] text-[var(--muted)]">
+                      No matching commands · Try <span className="mono text-[var(--fg)]">= sqrt(144)</span>, <span className="mono text-[var(--fg)]">100 km to mi</span>, or <span className="mono text-[var(--fg)]">molar H2SO4</span>
+                    </div>
                   )}
                 </div>
               </div>
@@ -348,10 +603,10 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
               exit={{ opacity: 0, scale: 0.96 }}
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="shell-outer w-full max-w-[440px] shadow-2xl"
+              className="shell-outer w-full max-w-[520px] shadow-2xl"
             >
               <div className="flex items-center justify-between px-3 py-2 text-[12px]">
-                <span className="fw-510 text-[var(--fg)]">Keyboard Shortcuts</span>
+                <span className="fw-510 text-[var(--fg)]">Keyboard Shortcuts &amp; Command Palette Tips</span>
                 <button
                   onClick={() => setShortcutsModalOpen(false)}
                   className="text-[var(--muted)] hover:text-[var(--fg)]"
@@ -360,26 +615,28 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="shell-inner p-3 divide-y divide-[var(--border-soft)] text-[12.5px]">
+              <div className="shell-inner p-3 max-h-[70vh] overflow-y-auto divide-y divide-[var(--border-soft)] text-[12px]">
                 {[
-                  ['Full-Text Search & Command Palette', '⌘K'],
-                  ['Toggle Codex Agent Drawer', '⌘L'],
+                  ['Command Palette + Instant Calc / Units / Molar Mass', '⌘K'],
+                  ['Find & Replace inside Active Note', '⌘F'],
+                  ['Toggle Codex AI & Inspector Drawer', '⌘L'],
                   ['AI Universal Math Interpreter', '⌘M'],
                   ['Accept Math / Chemistry Preview', 'Space / Tab'],
                   ['Switch Math Grouping (x²+4 ↔ x²⁺⁴)', '↑ / ↓'],
-                  ['Insert Block / Sim (/plot, /fourier, /compute)', '/'],
+                  ['Insert Lab (/quantum, /optics, /algo, /surface3d…)', '/'],
                   ['Paste Inline Screenshot into Note', '⌘V'],
                   ['Export Print-Ready PDF', '⌘P'],
-                  ['Toggle Focus / Zen Mode', '⌘⇧F'],
+                  ['Toggle Distraction-Free Zen Mode', '⌘⇧F / ⌘⇧Z'],
+                  ['Cycle Aesthetic Theme (13 Themes)', '⌘⇧T'],
                   ['Quick Capture Fleeting Note', '⌘⇧N'],
                   ['Toggle Left Sidebar', '⌘\\'],
-                  ['Close Active Tab', '⌘W'],
-                  ['Switch Tabs 1–8', '⌘1 – ⌘8'],
+                  ['Close Active Tab / Switch Tabs 1–8', '⌘W / ⌘1–⌘8'],
+                  ['Practice Flashcards: Flip / Again / Hard / Good / Easy', 'Space / 1–4'],
                   ['Show Keyboard Shortcuts', '⌘/'],
                 ].map(([label, keys]) => (
-                  <div key={label} className="py-2 flex items-center justify-between gap-4">
+                  <div key={label} className="py-1.5 flex items-center justify-between gap-4">
                     <span className="text-[var(--fg-2)]">{label}</span>
-                    <span className="kbd">{keys}</span>
+                    <span className="kbd shrink-0">{keys}</span>
                   </div>
                 ))}
               </div>

@@ -36,6 +36,9 @@ import { useStudioStore } from './lib/studioStore';
 import { STUDIO_FOCUS_PRESETS } from './lib/studioPrompt';
 import { STEM_NOTE_TEMPLATES } from './lib/noteTemplates';
 import { buildFormulaSheetMarkdown } from './lib/formulaSheet';
+import { extractNoteTags } from './lib/textTransforms';
+import { applyQoLPrefsToDocument, loadQoLPrefs } from './lib/editorPrefs';
+import { ambientAudio } from './lib/ambientAudio';
 import { useWorkspaceStore, type WorkspaceMode } from './store/useWorkspaceStore';
 import { MushinLogo } from './components/MushinLogo';
 import { EditorView } from './components/EditorView';
@@ -619,18 +622,78 @@ export const App: React.FC = () => {
     }
   };
 
+  const [sidebarFilter, setSidebarFilter] = useState<'all' | 'math' | 'tasks'>('all');
+  const [sidebarTag, setSidebarTag] = useState<string | null>(null);
+  const [sidebarSort, setSidebarSort] = useState<'default' | 'alpha' | 'words'>('default');
+
+  // Apply persisted QoL typography/accessibility prefs + optional keyclicks + 20-20-20 eye-strain reminder
+  useEffect(() => {
+    const prefs = loadQoLPrefs();
+    applyQoLPrefsToDocument(prefs);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!loadQoLPrefs().keyClickAudio) return;
+      if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        ambientAudio.playKeyClick();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    const eyeInterval = window.setInterval(() => {
+      if (loadQoLPrefs().eyeStrainReminder) {
+        showToast('20-20-20 Eye Break: look 20 ft away for 20 seconds');
+      }
+    }, 20 * 60 * 1000);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.clearInterval(eyeInterval);
+    };
+  }, [showToast]);
+
+  const allVaultTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const n of notes) {
+      for (const t of extractNoteTags(n.content)) {
+        counts.set(t, (counts.get(t) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([tag]) => tag);
+  }, [notes]);
+
   const groupedNotes = useMemo(() => {
-    const map = new Map<string, typeof notes>();
-    customFolders.forEach((f) => {
-      if (!map.has(f)) map.set(f, []);
+    const filtered = notes.filter((n) => {
+      if (sidebarFilter === 'math' && !/\$[^$]+\$/.test(n.content)) return false;
+      if (sidebarFilter === 'tasks' && !/-\s+\[\s\]/.test(n.content)) return false;
+      if (sidebarTag && !extractNoteTags(n.content).includes(sidebarTag)) return false;
+      return true;
     });
-    notes.forEach((n) => {
+    const sorted = [...filtered].sort((a, b) => {
+      if (sidebarSort === 'alpha') return a.title.localeCompare(b.title);
+      if (sidebarSort === 'words') {
+        const wa = a.content.trim() ? a.content.trim().split(/\s+/).length : 0;
+        const wb = b.content.trim() ? b.content.trim().split(/\s+/).length : 0;
+        return wb - wa;
+      }
+      return 0;
+    });
+
+    const map = new Map<string, typeof notes>();
+    if (sidebarFilter === 'all' && !sidebarTag) {
+      customFolders.forEach((f) => {
+        if (!map.has(f)) map.set(f, []);
+      });
+    }
+    sorted.forEach((n) => {
       const list = map.get(n.folder) || [];
       list.push(n);
       map.set(n.folder, list);
     });
     return Array.from(map.entries());
-  }, [notes, customFolders]);
+  }, [notes, customFolders, sidebarFilter, sidebarTag, sidebarSort]);
 
   const modeTitle: Record<WorkspaceMode, string> = {
     editor: activeNote ? `${activeNote.folder} / ${activeNote.title}` : 'Notebook',
@@ -782,6 +845,62 @@ export const App: React.FC = () => {
                     })}
                 </div>
               )}
+
+              {/* Quick Sidebar Filter, Sort & #Tag Chips */}
+              <div className="px-2 pb-1.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-1 text-[10.5px]">
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'math', label: 'Math' },
+                        { id: 'tasks', label: 'Tasks' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setSidebarFilter(f.id)}
+                        className={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${
+                          sidebarFilter === f.id
+                            ? 'bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                            : 'text-[var(--meta)] hover:text-[var(--fg)]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <select
+                    value={sidebarSort}
+                    onChange={(e) => setSidebarSort(e.target.value as 'default' | 'alpha' | 'words')}
+                    title="Sort sidebar notes"
+                    className="bg-transparent text-[10px] text-[var(--meta)] hover:text-[var(--fg)] outline-none cursor-pointer"
+                  >
+                    <option value="default">Default</option>
+                    <option value="alpha">A–Z</option>
+                    <option value="words">Words</option>
+                  </select>
+                </div>
+                {allVaultTags.length > 0 && (
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {allVaultTags.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => setSidebarTag((prev) => (prev === tag ? null : tag))}
+                        className={`px-1.5 py-0.5 rounded-[4px] mono text-[9.5px] cursor-pointer ${
+                          sidebarTag === tag
+                            ? 'bg-[var(--accent)] text-[var(--accent-on)] fw-510'
+                            : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+                        }`}
+                      >
+                        #{tag}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               {groupedNotes.map(([folder, items]) => (
                 <div key={folder} className="space-y-0.5">

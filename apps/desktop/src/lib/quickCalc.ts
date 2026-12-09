@@ -1,0 +1,142 @@
+import { compileMathFn } from './mathEval';
+import { convertUnitByName, formatConvertedValue } from './unitConverter';
+import { computeMolarMass, searchElements, formatIsotopeLatex } from './periodicTable';
+import { searchStemConstants } from './stemConstants';
+
+export interface QuickCalcResult {
+  kind: 'math' | 'unit' | 'base' | 'element' | 'molar' | 'constant';
+  label: string;
+  value: string;
+  insertText: string;
+  detail?: string;
+}
+
+export function evaluateQuickQuery(raw: string): QuickCalcResult | null {
+  const q = raw.trim();
+  if (!q) return null;
+
+  // 1. Element lookup: "elem Au" or "el 79"
+  const elemMatch = q.match(/^(?:elem|element|el)\s+(.+)$/i);
+  if (elemMatch) {
+    const matches = searchElements(elemMatch[1]);
+    if (matches.length > 0) {
+      const el = matches[0];
+      return {
+        kind: 'element',
+        label: `${el.name} (${el.symbol}, Z=${el.z})`,
+        value: `${el.mass} u · ${el.config}`,
+        insertText: `$${formatIsotopeLatex(el)}$`,
+        detail: el.electronegativity ? `EN ${el.electronegativity} · ${el.category}` : el.category,
+      };
+    }
+  }
+
+  // 2. Molar mass: "molar H2SO4" or "mw C6H12O6"
+  const molarMatch = q.match(/^(?:molar|mw|mass)\s+([A-Za-z0-9()]+)$/i);
+  if (molarMatch) {
+    const res = computeMolarMass(molarMatch[1]);
+    if (res) {
+      return {
+        kind: 'molar',
+        label: `Molar mass of ${res.formula}`,
+        value: `${res.totalMass.toFixed(3)} g/mol`,
+        insertText: `$M(\\mathrm{${res.formula}}) = ${res.totalMass.toFixed(3)}\\,\\mathrm{g/mol}$`,
+        detail: res.parts.map((p) => `${p.symbol}×${p.count}`).join(' + '),
+      };
+    }
+  }
+
+  // 3. Constant lookup: "const c" or "const planck"
+  const constMatch = q.match(/^(?:const|constant)\s+(.+)$/i);
+  if (constMatch) {
+    const matches = searchStemConstants(constMatch[1]);
+    if (matches.length > 0) {
+      const c = matches[0];
+      return {
+        kind: 'constant',
+        label: `${c.name} (${c.symbol})`,
+        value: `${c.value} ${c.unit}`,
+        insertText: `$${c.latex}$`,
+      };
+    }
+  }
+
+  // 4. Base conversions: "bin(42)", "hex(255)", "oct(64)", "0xff"
+  const baseFn = q.match(/^=?\s*(bin|hex|oct)\s*\(\s*(\d+)\s*\)$/i);
+  if (baseFn) {
+    const mode = baseFn[1].toLowerCase();
+    const num = parseInt(baseFn[2], 10);
+    if (Number.isSafeInteger(num)) {
+      const formatted =
+        mode === 'bin'
+          ? `0b${num.toString(2)}`
+          : mode === 'hex'
+            ? `0x${num.toString(16).toUpperCase()}`
+            : `0o${num.toString(8)}`;
+      return {
+        kind: 'base',
+        label: `${mode.toUpperCase()}(${num})`,
+        value: formatted,
+        insertText: `\`${formatted}\``,
+      };
+    }
+  }
+  const hexLiteral = q.match(/^=?\s*0x([0-9a-f]+)$/i);
+  if (hexLiteral) {
+    const dec = parseInt(hexLiteral[1], 16);
+    if (Number.isSafeInteger(dec)) {
+      return {
+        kind: 'base',
+        label: `Hex 0x${hexLiteral[1].toUpperCase()}`,
+        value: `${dec} (0b${dec.toString(2)})`,
+        insertText: String(dec),
+      };
+    }
+  }
+
+  // 5. Unit conversion: "= 100 km to mi" or "300 K to C"
+  const unitMatch = q.match(/^=?\s*([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*([a-zA-Z°/]+)\s+(?:to|in)\s+([a-zA-Z°/]+)$/i);
+  if (unitMatch) {
+    const val = parseFloat(unitMatch[1]);
+    const from = unitMatch[2].replace('°', '');
+    const to = unitMatch[3].replace('°', '');
+    const conv = convertUnitByName(val, from, to);
+    if (conv) {
+      const out = formatConvertedValue(conv.value);
+      return {
+        kind: 'unit',
+        label: `${val} ${from} → ${to}`,
+        value: `${out} ${to}`,
+        insertText: `${out} ${to}`,
+        detail: conv.category,
+      };
+    }
+  }
+
+  // 6. Direct math expression: starts with "=" or contains math operators/functions
+  const looksLikeMath =
+    q.startsWith('=') ||
+    (/^[0-9\s+\-*/^().,a-zA-Z]+$/.test(q) && /[+\-*/^()]/.test(q) && /\d/.test(q));
+  if (looksLikeMath) {
+    const expr = q.startsWith('=') ? q.slice(1).trim() : q;
+    if (!expr) return null;
+    try {
+      const compiled = compileMathFn(expr);
+      if (!compiled.fn) return null;
+      const res = compiled.fn(0);
+      if (Number.isFinite(res)) {
+        const formatted = formatConvertedValue(res);
+        return {
+          kind: 'math',
+          label: `${expr}`,
+          value: `= ${formatted}`,
+          insertText: formatted,
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}

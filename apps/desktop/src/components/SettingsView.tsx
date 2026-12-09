@@ -9,6 +9,7 @@ import {
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { computeVaultStats } from '../lib/vaultStats';
 import { parseVaultBundle, serializeVaultBundle } from '../lib/vaultBundle';
+import { SettingsQoLSection } from './SettingsQoLSection';
 import type { CodexRuntimeInfo } from '../../electron/codexAgent';
 
 export const SettingsView: React.FC = () => {
@@ -615,6 +616,8 @@ export const SettingsView: React.FC = () => {
             <span>Local-first guarantee: Notes are never sent to cloud models without explicit tool approval.</span>
           </div>
         </section>
+
+        <SettingsQoLSection />
       </div>
     </div>
   );

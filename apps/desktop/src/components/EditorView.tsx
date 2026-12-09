@@ -2,23 +2,51 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Code2,
   Columns2,
+  Copy,
   FileText,
   History,
   Loader2,
   Network,
   Paperclip,
+  Pin,
   Play,
   RotateCcw,
   Save,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Square,
   Volume2,
+  Wand2,
   X,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { THEMES } from '../lib/themes';
-import { QUICK_MATH_SYMBOLS } from '../lib/mathSymbols';
+import {
+  MATH_SYMBOL_CATEGORIES,
+  QUICK_MATH_SYMBOLS,
+  type MathSymbolCategory,
+} from '../lib/mathSymbols';
+import {
+  analyzeNoteReadability,
+  appendEquationAppendix,
+  cleanupWhitespace,
+  deduplicateListItems,
+  extractOpenTodosSummary,
+  formatMarkdownTables,
+  generateTableOfContents,
+  normalizeLatexDelimiters,
+  polishTypography,
+  sortBulletLists,
+  stripMarkdownToPlainText,
+} from '../lib/textTransforms';
+import { STEM_NOTE_TEMPLATES } from '../lib/noteTemplates';
+import {
+  applyQoLPrefsToDocument,
+  loadQoLPrefs,
+  saveQoLPrefs,
+  type ReadingWidth,
+} from '../lib/editorPrefs';
 import {
   computeLineDelta,
   listSnapshots,
@@ -162,6 +190,14 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   const [splitNoteId, setSplitNoteId] = useState<string | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const [symbolsOpen, setSymbolsOpen] = useState(false);
+  const [symbolCat, setSymbolCat] = useState<'all' | MathSymbolCategory>('all');
+  const [cleanOpen, setCleanOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [replaceQuery, setReplaceQuery] = useState('');
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false);
+  const [scrollPct, setScrollPct] = useState(0);
+  const [qolPrefs, setQolPrefs] = useState(() => loadQoLPrefs());
   const [attachment, setAttachment] = useState<{
     name: string;
     kind: 'pdf' | 'image';
@@ -189,6 +225,61 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
 
   const activeId = note?.id;
   const activeContent = note?.content;
+
+  // Apply persisted reading width / font / accessibility preferences & ⌘F shortcut
+  useEffect(() => {
+    applyQoLPrefsToDocument(qolPrefs);
+  }, [qolPrefs]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFindOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const readability = useMemo(
+    () => analyzeNoteReadability(activeContent ?? ''),
+    [activeContent]
+  );
+
+  const findMatchCount = useMemo(() => {
+    if (!findQuery || !activeContent) return 0;
+    const escaped = findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rx = new RegExp(escaped, findCaseSensitive ? 'g' : 'gi');
+    return (activeContent.match(rx) ?? []).length;
+  }, [findQuery, activeContent, findCaseSensitive]);
+
+  const isPinned = Boolean(activeId && qolPrefs.pinnedNoteIds.includes(activeId));
+
+  const togglePinActive = () => {
+    if (!activeId) return;
+    setQolPrefs((prev) => {
+      const exists = prev.pinnedNoteIds.includes(activeId);
+      const pinnedNoteIds = exists
+        ? prev.pinnedNoteIds.filter((id) => id !== activeId)
+        : [activeId, ...prev.pinnedNoteIds];
+      const next = { ...prev, pinnedNoteIds };
+      saveQoLPrefs(next);
+      showToast(exists ? 'Unpinned note' : 'Pinned note to top');
+      return next;
+    });
+  };
+
+  const cycleReadingWidth = () => {
+    const order: ReadingWidth[] = ['narrow', 'balanced', 'wide'];
+    setQolPrefs((prev) => {
+      const nextWidth = order[(order.indexOf(prev.readingWidth) + 1) % order.length];
+      const next = { ...prev, readingWidth: nextWidth };
+      saveQoLPrefs(next);
+      showToast(`Reading width → ${nextWidth}`);
+      return next;
+    });
+  };
 
   // Refresh version history when active note changes & stop speech synthesis on note switch/unmount
   useEffect(() => {
@@ -558,6 +649,40 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
             <span>Symbols</span>
           </button>
           <button
+            onClick={() => setCleanOpen((v) => !v)}
+            title="Smart Note Transforms & Cleanup"
+            className={`btn-quiet flex items-center gap-1 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
+              cleanOpen
+                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
+          >
+            <Wand2 className="w-3.5 h-3.5" />
+            <span>Clean</span>
+          </button>
+          <button
+            onClick={() => setFindOpen((v) => !v)}
+            title="Find & Replace in Note (⌘F)"
+            className={`btn-quiet flex items-center gap-1 px-2 py-1 rounded-[6px] border text-[12px] shrink-0 ${
+              findOpen
+                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
+          >
+            <Search className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={togglePinActive}
+            title={isPinned ? 'Unpin Note' : 'Pin Note'}
+            className={`btn-quiet flex items-center gap-1 px-2 py-1 rounded-[6px] border text-[12px] shrink-0 ${
+              isPinned
+                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--accent)] fw-510'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
+          >
+            <Pin className="w-3.5 h-3.5" />
+          </button>
+          <button
             onClick={() => setMode('graph')}
             className="btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[12px] text-[var(--muted)] hover:text-[var(--fg)] shrink-0"
           >
@@ -656,23 +781,213 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
         </div>
       </div>
 
-      {/* Collapsible Quick LaTeX Symbol Bar */}
-      {symbolsOpen && (
-        <div className="no-print px-6 py-2 border-b border-[var(--border-soft)] bg-[var(--rail)] flex items-center gap-1 flex-wrap shrink-0">
-          {QUICK_MATH_SYMBOLS.map((sym) => (
+      {/* Reading Progress Bar */}
+      <div className="no-print h-[2px] w-full bg-[var(--border-soft)] shrink-0 overflow-hidden">
+        <div
+          className="h-full bg-[var(--accent)] transition-all duration-150"
+          style={{ width: `${Math.round(scrollPct)}%` }}
+        />
+      </div>
+
+      {/* In-Note Find & Replace Bar (⌘F) */}
+      {findOpen && (
+        <div className="no-print px-6 py-2 border-b border-[var(--border-soft)] bg-[var(--rail)] flex items-center gap-2 flex-wrap text-[12px] shrink-0">
+          <input
+            type="text"
+            value={findQuery}
+            onChange={(e) => setFindQuery(e.target.value)}
+            placeholder="Find in note…"
+            className="h-7 px-2.5 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)] w-44"
+          />
+          <input
+            type="text"
+            value={replaceQuery}
+            onChange={(e) => setReplaceQuery(e.target.value)}
+            placeholder="Replace with…"
+            className="h-7 px-2.5 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)] w-40"
+          />
+          <button
+            type="button"
+            onClick={() => setFindCaseSensitive((v) => !v)}
+            title="Match case"
+            className={`h-7 px-2 rounded-[5px] border mono text-[11px] cursor-pointer ${
+              findCaseSensitive
+                ? 'border-[var(--accent)] text-[var(--accent)] bg-[var(--surface-elevated)]'
+                : 'border-[var(--border)] text-[var(--muted)] bg-[var(--bg)]'
+            }`}
+          >
+            Aa
+          </button>
+          <span className="mono text-[11px] text-[var(--muted)] min-w-[66px]">
+            {findQuery ? `${findMatchCount} match${findMatchCount === 1 ? '' : 'es'}` : '0 matches'}
+          </span>
+          <button
+            type="button"
+            disabled={!findQuery || findMatchCount === 0}
+            onClick={() => {
+              const escaped = findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              const rx = new RegExp(escaped, findCaseSensitive ? '' : 'i');
+              updateNoteContent(note.id, note.content.replace(rx, replaceQuery));
+              showToast('Replaced next match');
+            }}
+            className="h-7 px-2.5 rounded-[5px] border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] disabled:opacity-40 cursor-pointer"
+          >
+            Replace
+          </button>
+          <button
+            type="button"
+            disabled={!findQuery || findMatchCount === 0}
+            onClick={() => {
+              const escaped = findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              const rx = new RegExp(escaped, findCaseSensitive ? 'g' : 'gi');
+              const count = findMatchCount;
+              updateNoteContent(note.id, note.content.replace(rx, replaceQuery));
+              showToast(`Replaced ${count} match${count === 1 ? '' : 'es'}`);
+            }}
+            className="h-7 px-2.5 rounded-[5px] text-[11.5px] fw-510 disabled:opacity-40 cursor-pointer"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+          >
+            Replace All
+          </button>
+          <button
+            type="button"
+            onClick={() => setFindOpen(false)}
+            className="ml-auto p-1 text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Smart Note Transforms Bar */}
+      {cleanOpen && (
+        <div className="no-print px-6 py-2 border-b border-[var(--border-soft)] bg-[var(--rail)] flex items-center gap-1.5 flex-wrap text-[11.5px] shrink-0">
+          {[
+            {
+              label: 'Format Tables',
+              run: () => {
+                const r = formatMarkdownTables(note.content);
+                updateNoteContent(note.id, r.content);
+                showToast(r.tablesFormatted > 0 ? `Formatted ${r.tablesFormatted} table(s)` : 'No tables found');
+              },
+            },
+            {
+              label: 'Fix LaTeX',
+              run: () => {
+                const r = normalizeLatexDelimiters(note.content);
+                updateNoteContent(note.id, r.content);
+                showToast(r.fixes > 0 ? `Fixed ${r.fixes} delimiter(s)` : 'LaTeX already balanced');
+              },
+            },
+            {
+              label: 'Polish Arrows',
+              run: () => {
+                const r = polishTypography(note.content);
+                updateNoteContent(note.id, r.content);
+                showToast(r.replacements > 0 ? `Polished ${r.replacements} symbol(s)` : 'Already polished');
+              },
+            },
+            {
+              label: 'Clean Spaces',
+              run: () => {
+                updateNoteContent(note.id, cleanupWhitespace(note.content));
+                showToast('Cleaned whitespace');
+              },
+            },
+            {
+              label: 'Sort Lists',
+              run: () => {
+                const r = sortBulletLists(note.content);
+                updateNoteContent(note.id, r.content);
+                showToast(r.sortedBlocks > 0 ? `Sorted ${r.sortedBlocks} list(s)` : 'No bullet lists found');
+              },
+            },
+            {
+              label: 'Dedupe Lists',
+              run: () => {
+                const r = deduplicateListItems(note.content);
+                updateNoteContent(note.id, r.content);
+                showToast(r.removed > 0 ? `Removed ${r.removed} duplicate(s)` : 'No duplicates');
+              },
+            },
+            {
+              label: 'Auto TOC',
+              run: () => {
+                updateNoteContent(note.id, generateTableOfContents(note.content));
+                showToast('Generated Table of Contents');
+              },
+            },
+            {
+              label: 'Equation Appendix',
+              run: () => {
+                const r = appendEquationAppendix(note.content);
+                updateNoteContent(note.id, r.content);
+                showToast(r.count > 0 ? `Appended ${r.count} equation(s)` : 'No equations found');
+              },
+            },
+            {
+              label: 'Extract TODOs',
+              run: () => {
+                const r = extractOpenTodosSummary(note.content);
+                updateNoteContent(note.id, r.content);
+                showToast(r.count > 0 ? `Extracted ${r.count} open task(s)` : 'No open tasks');
+              },
+            },
+            {
+              label: 'Copy Plain Text',
+              run: () => {
+                void navigator.clipboard?.writeText(stripMarkdownToPlainText(note.content));
+                showToast('Copied clean plain text');
+              },
+            },
+          ].map((act) => (
             <button
-              key={sym.title}
+              key={act.label}
               type="button"
-              title={`${sym.title}: $${sym.latex}$`}
-              onClick={() => {
-                updateNoteContent(note.id, `${note.content.trimEnd()} $${sym.latex}$`);
-                showToast(`Inserted ${sym.label}`);
-              }}
-              className="btn-quiet h-7 min-w-[28px] px-2 rounded-[5px] border border-[var(--border-soft)] bg-[var(--bg)] hover:border-[var(--accent)] text-[12px] mono text-[var(--fg)]"
+              onClick={act.run}
+              className="btn-quiet px-2.5 py-1 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] text-[var(--fg-2)] hover:text-[var(--fg)] cursor-pointer"
             >
-              {sym.label}
+              {act.label}
             </button>
           ))}
+        </div>
+      )}
+
+      {/* Collapsible Categorized Quick LaTeX Symbol Bar */}
+      {symbolsOpen && (
+        <div className="no-print px-6 py-2 border-b border-[var(--border-soft)] bg-[var(--rail)] space-y-1.5 shrink-0">
+          <div className="flex items-center gap-1 flex-wrap">
+            {MATH_SYMBOL_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSymbolCat(cat.id)}
+                className={`px-2 py-0.5 rounded-[4px] text-[10.5px] cursor-pointer ${
+                  symbolCat === cat.id
+                    ? 'bg-[var(--accent)] text-[var(--accent-on)] fw-510'
+                    : 'bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)] border border-[var(--border-soft)]'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1 flex-wrap">
+            {QUICK_MATH_SYMBOLS.filter((s) => symbolCat === 'all' || s.category === symbolCat).map((sym) => (
+              <button
+                key={`${sym.title}-${sym.label}`}
+                type="button"
+                title={`${sym.title}: $${sym.latex}$`}
+                onClick={() => {
+                  updateNoteContent(note.id, `${note.content.trimEnd()} $${sym.latex}$`);
+                  showToast(`Inserted ${sym.label}`);
+                }}
+                className="btn-quiet h-7 min-w-[28px] px-2 rounded-[5px] border border-[var(--border-soft)] bg-[var(--bg)] hover:border-[var(--accent)] text-[12px] mono text-[var(--fg)]"
+              >
+                {sym.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -681,12 +996,22 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
         <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
           {viewMode === 'rich' ? (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-          <div className="flex-1 min-h-0 overflow-y-auto px-8 sm:px-14 py-9 select-text">
+          <div
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              const max = Math.max(1, el.scrollHeight - el.clientHeight);
+              setScrollPct(Math.min(100, Math.max(0, (el.scrollTop / max) * 100)));
+            }}
+            className="flex-1 min-h-0 overflow-y-auto px-8 sm:px-14 py-9 select-text"
+          >
             <div
               className="mx-auto"
               style={{
                 maxWidth: 'var(--editor-max-width, 720px)',
                 fontSize: 'var(--editor-font-size, 15px)',
+                fontFamily: 'var(--editor-font-family, inherit)',
+                lineHeight: 'var(--editor-line-height, 1.72)',
+                letterSpacing: 'var(--editor-letter-spacing, normal)',
               }}
             >
               <WysiwygEditor
@@ -697,6 +1022,30 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
                 monoHeadings={theme.monoHeadings}
                 onExportHtml={onExportHtml}
               />
+
+              {/* Smart Empty-State Quick Template Starters */}
+              {note.content.trim().length < 24 && (
+                <div className="no-print mt-6 p-4 rounded-[10px] border border-dashed border-[var(--border)] bg-[var(--surface)]/60 space-y-2.5">
+                  <div className="text-[11px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+                    Start Faster with a STEM Template
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {STEM_NOTE_TEMPLATES.slice(0, 8).map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          updateNoteContent(note.id, tpl.content);
+                          showToast(`Applied ${tpl.name} template`);
+                        }}
+                        className="btn-quiet px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] text-[11.5px] text-[var(--fg-2)] hover:text-[var(--fg)] cursor-pointer"
+                      >
+                        {tpl.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Attached note-level interactive artifact (unless already embedded inline via /projectile or /svd) */}
               {note.artifactType === 'projectile' && !hasInlineProjectile && (
@@ -1082,6 +1431,56 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
             </div>
           </aside>
         )}
+      </div>
+
+      {/* Live STEM Readability & Writing Metrics Footer */}
+      <div className="no-print h-7 px-6 border-t border-[var(--border-soft)] bg-[var(--rail)] flex items-center justify-between gap-3 text-[11px] mono text-[var(--meta)] shrink-0">
+        <div className="flex items-center gap-3 overflow-x-auto">
+          <span>{readability.words} words</span>
+          <span>·</span>
+          <span>{readability.equations} eqs</span>
+          <span>·</span>
+          <span>~{readability.readingMinutes}m read</span>
+          <span>·</span>
+          <span>~{readability.speakingMinutes}m speak</span>
+          {readability.gradeLevel > 0 && (
+            <>
+              <span>·</span>
+              <span>Grade {readability.gradeLevel}</span>
+            </>
+          )}
+          {(readability.openTasks > 0 || readability.doneTasks > 0) && (
+            <>
+              <span>·</span>
+              <span>
+                Tasks {readability.doneTasks}/{readability.openTasks + readability.doneTasks}
+              </span>
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(stripMarkdownToPlainText(note.content));
+              showToast('Copied clean plain text');
+            }}
+            className="hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+            title="Copy note as clean plain text"
+          >
+            <Copy className="w-3 h-3" />
+            <span>Plain</span>
+          </button>
+          <span>·</span>
+          <button
+            type="button"
+            onClick={cycleReadingWidth}
+            className="hover:text-[var(--fg)] capitalize cursor-pointer"
+            title="Cycle Zen reading column width"
+          >
+            Width: {qolPrefs.readingWidth}
+          </button>
+        </div>
       </div>
     </div>
   );

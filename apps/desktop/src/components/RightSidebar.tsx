@@ -17,6 +17,7 @@ import {
 import { GRAPH_EDGES, GRAPH_NODES } from '../data/sampleVault';
 import { extractDocumentOutline } from '../lib/outline';
 import { STEM_CONSTANTS } from '../lib/stemConstants';
+import { InspectorPowerTools } from './InspectorPowerTools';
 import {
   convertUnit,
   formatConvertedValue,
@@ -1633,6 +1634,19 @@ export const RightSidebar: React.FC = () => {
                 </form>
               )}
             </div>
+
+            <InspectorPowerTools
+              activeNote={activeNote}
+              onInsert={(text, toast) => {
+                if (!activeNote) {
+                  showToast('Open a note first to insert');
+                  return;
+                }
+                updateNoteContent(activeNote.id, `${activeNote.content.trimEnd()}\n\n${text}`);
+                showToast(toast);
+              }}
+              showToast={showToast}
+            />
           </div>
 
           <div className="pt-3 border-t border-[var(--border-soft)] space-y-2">

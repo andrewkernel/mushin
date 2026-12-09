@@ -141,6 +141,18 @@ body,
   }
 }
 
+.mushin-reduced-motion *,
+.mushin-reduced-motion *::before,
+.mushin-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+.mushin-hc-focus *:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px !important;
+}
+
 
 @media print {
   aside,
