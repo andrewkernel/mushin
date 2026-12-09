@@ -63,6 +63,7 @@ const graphAura = await loadTsModule('src/lib/graphAura.ts');
 const ambientIntent = await loadTsModule('src/lib/ambientIntent.ts');
 const symbolicMath = await loadTsModule('src/lib/symbolicMath.ts');
 const backlinks = await loadTsModule('src/lib/backlinks.ts');
+const linearSystemMath = await loadTsModule('src/lib/linearSystemMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -757,4 +758,29 @@ test('exportHtml: preserves custom :::artifact plot <expr> formula in exported o
     'TestVault'
   );
   assert.ok(html.includes('value="3x^2 + 2"'));
+});
+
+test('linearSystemMath: solves 3x3 and 2x2 systems via Gaussian elimination and detects singular matrices', () => {
+  const res = linearSystemMath.solveLinearSystem(
+    [
+      [2, 1, -1],
+      [-3, -1, 2],
+      [-2, 1, 2],
+    ],
+    [8, -11, -3]
+  );
+  assert.equal(res.status, 'unique');
+  assert.deepEqual(res.solution, [2, 3, -1]);
+  assert.ok(res.residualNorm !== null && res.residualNorm < 1e-6);
+  assert.ok(res.steps.length >= 4);
+
+  const sing = linearSystemMath.solveLinearSystem(
+    [
+      [1, 2],
+      [2, 4],
+    ],
+    [3, 6]
+  );
+  assert.equal(sing.status, 'singular');
+  assert.equal(sing.solution, null);
 });

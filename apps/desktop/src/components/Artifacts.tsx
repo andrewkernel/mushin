@@ -24,6 +24,8 @@ import {
   type GraphAlgoKind,
   type GraphPresetId,
 } from '../lib/graphAlgoMath';
+import { solveLinearSystem } from '../lib/linearSystemMath';
+import { solveAlgebraicEquation, symbolicDifferentiate } from '../lib/symbolicMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -2488,6 +2490,192 @@ export const GraphAlgoArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
             {trace.totalCost !== null ? ` (cost ${trace.totalCost})` : ''}
           </span>
         </div>
+      </div>
+    </div>
+  );
+};
+
+export const SolverArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [tab, setTab] = useState<'linear' | 'algebra'>('linear');
+  const [size, setSize] = useState<2 | 3>(3);
+  const [mat, setMat] = useState<number[][]>([
+    [2, 1, -1, 8],
+    [-3, -1, 2, -11],
+    [-2, 1, 2, -3],
+  ]);
+  const [algInput, setAlgInput] = useState('2x^2 - 5x + 2 = 0');
+
+  const activeA = useMemo(
+    () => mat.slice(0, size).map((row) => row.slice(0, size)),
+    [mat, size]
+  );
+  const activeB = useMemo(
+    () => mat.slice(0, size).map((row) => row[size]),
+    [mat, size]
+  );
+  const linRes = useMemo(() => solveLinearSystem(activeA, activeB), [activeA, activeB]);
+
+  const algSolve = useMemo(() => solveAlgebraicEquation(algInput), [algInput]);
+  const algDiff = useMemo(
+    () => (!algInput.includes('=') ? symbolicDifferentiate(algInput) : null),
+    [algInput]
+  );
+
+  const updateCell = (r: number, c: number, val: number) => {
+    setMat((prev) =>
+      prev.map((row, ri) => (ri === r ? row.map((v, ci) => (ci === c ? val : v)) : row))
+    );
+  };
+
+  return (
+    <div className="my-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden select-none">
+      <div className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--rail)] flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] uppercase tracking-[0.07em] fw-510 text-[var(--fg)]">
+            Step-by-Step STEM Solver
+          </span>
+          <div className="flex items-center gap-1">
+            {(
+              [
+                { id: 'linear', label: 'Linear Ax = b' },
+                { id: 'algebra', label: 'Algebra / d/dx' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`px-2 py-0.5 rounded-[5px] text-[10.5px] cursor-pointer ${
+                  tab === t.id
+                    ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                    : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {tab === 'linear' && (
+            <div className="flex items-center gap-1">
+              {([2, 3] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setSize(n)}
+                  className={`px-1.5 py-0.5 rounded-[4px] mono text-[10px] cursor-pointer ${
+                    size === n
+                      ? 'bg-[var(--surface-elevated)] text-[var(--fg)] border border-[var(--border)]'
+                      : 'text-[var(--muted)]'
+                  }`}
+                >
+                  {n}×{n}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {onExport && (
+          <button
+            type="button"
+            onClick={onExport}
+            className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+          >
+            <Download className="w-3 h-3" /> Export
+          </button>
+        )}
+      </div>
+
+      <div className="p-4 space-y-3 text-[12px]">
+        {tab === 'linear' ? (
+          <>
+            <div className="overflow-x-auto">
+              <div className="inline-grid gap-1.5" style={{ gridTemplateColumns: `repeat(${size + 1}, minmax(56px, 68px))` }}>
+                {Array.from({ length: size }, (_, c) => (
+                  <div key={`h-${c}`} className="text-center mono text-[10px] text-[var(--meta)]">
+                    x{c + 1}
+                  </div>
+                ))}
+                <div className="text-center mono text-[10px] text-[var(--accent)]">b</div>
+                {Array.from({ length: size }, (_, r) =>
+                  Array.from({ length: size + 1 }, (_, c) => (
+                    <input
+                      key={`${r}-${c}`}
+                      type="number"
+                      step="any"
+                      value={mat[r][c]}
+                      onChange={(e) => updateCell(r, c, Number(e.target.value) || 0)}
+                      className={`h-7 px-2 rounded-[5px] border bg-[var(--bg)] mono text-[11.5px] text-center outline-none focus:border-[var(--accent)] ${
+                        c === size
+                          ? 'border-[var(--accent)]/40 text-[var(--accent)]'
+                          : 'border-[var(--border)] text-[var(--fg)]'
+                      }`}
+                    />
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="p-2.5 rounded-[8px] border border-[var(--border-soft)] bg-[var(--bg)] space-y-1.5">
+              {linRes.status === 'unique' && linRes.solution ? (
+                <div className="mono text-[12px] text-[var(--fg)] fw-510">
+                  Solution:{' '}
+                  {linRes.solution.map((v, i) => `x${i + 1} = ${Number(v.toFixed(4))}`).join(', ')}
+                  <span className="ml-2 text-[10.5px] text-[var(--meta)]">
+                    (‖Ax − b‖₂ = {(linRes.residualNorm ?? 0).toExponential(1)})
+                  </span>
+                </div>
+              ) : (
+                <div className="mono text-[12px] text-amber-400">
+                  Singular matrix (no unique solution — det A = 0)
+                </div>
+              )}
+              <div className="space-y-0.5 max-h-36 overflow-y-auto pt-1 border-t border-[var(--border-soft)]">
+                {linRes.steps.map((s, idx) => (
+                  <div key={idx} className="mono text-[10.5px] text-[var(--muted)]">
+                    {idx + 1}. {s.description}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="space-y-2.5">
+            <input
+              type="text"
+              value={algInput}
+              onChange={(e) => setAlgInput(e.target.value)}
+              placeholder="e.g. 2x^2 - 5x + 2 = 0  or  3x^3 - 2x^2 + 5x"
+              className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[12px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+            />
+            <div className="p-2.5 rounded-[8px] border border-[var(--border-soft)] bg-[var(--bg)] space-y-1">
+              {algSolve ? (
+                <>
+                  <div className="mono text-[12px] text-[var(--accent)] fw-510">{algSolve.summary}</div>
+                  {algSolve.steps.map((s, idx) => (
+                    <div key={idx} className="text-[11.5px] text-[var(--fg-2)]">
+                      {idx + 1}. {s.replace(/\$/g, '')}
+                    </div>
+                  ))}
+                </>
+              ) : algDiff ? (
+                <>
+                  <div className="mono text-[12px] text-[var(--accent)] fw-510">
+                    d/dx = {algDiff.derivative}
+                  </div>
+                  {algDiff.steps.map((s, idx) => (
+                    <div key={idx} className="text-[11.5px] text-[var(--fg-2)]">
+                      {idx + 1}. {s.replace(/\$/g, '')}
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <div className="text-[11.5px] text-[var(--muted)]">
+                  Enter a linear/quadratic equation (with `=`) or a polynomial/trig/exp function to differentiate.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

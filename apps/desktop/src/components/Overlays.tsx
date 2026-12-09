@@ -53,15 +53,24 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
   } = useWorkspaceStore();
 
   const [query, setQuery] = useState('');
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState('');
+  const [quickIdx, setQuickIdx] = useState(0);
   const [captureText, setCaptureText] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const quickInputRef = useRef<HTMLInputElement | null>(null);
   const captureRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setQuickOpen(false);
         setCommandPaletteOpen(!commandPaletteOpen);
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        setCommandPaletteOpen(false);
+        setQuickOpen((v) => !v);
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         setQuickCaptureOpen(!quickCaptureOpen);
@@ -76,6 +85,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
         showToast(`Theme → ${next.name}`);
       } else if (e.key === 'Escape') {
         setCommandPaletteOpen(false);
+        setQuickOpen(false);
         setCodexModalOpen(false);
         setShortcutsModalOpen(false);
         setQuickCaptureOpen(false);
@@ -108,6 +118,31 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
       setTimeout(() => inputRef.current?.focus(), 20);
     }
   }, [commandPaletteOpen]);
+
+  useEffect(() => {
+    if (quickOpen) {
+      setQuickQuery('');
+      setQuickIdx(0);
+      setTimeout(() => quickInputRef.current?.focus(), 20);
+    }
+  }, [quickOpen]);
+
+  const quickNotes = useMemo(() => {
+    const q = quickQuery.trim().toLowerCase();
+    const filtered = notes.filter(
+      (n) =>
+        !q ||
+        n.title.toLowerCase().includes(q) ||
+        n.folder.toLowerCase().includes(q) ||
+        n.content.toLowerCase().includes(q)
+    );
+    // Active note last so top result is the fastest switch target
+    return filtered.sort((a, b) => {
+      if (a.id === activeNoteId) return 1;
+      if (b.id === activeNoteId) return -1;
+      return 0;
+    });
+  }, [notes, quickQuery, activeNoteId]);
 
   const activeNote = useMemo(
     () => notes.find((n) => n.id === activeNoteId) || notes[0] || null,
@@ -307,6 +342,109 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
 
   return (
     <>
+      {/* ⌘O Instant Quick Note Switcher */}
+      <AnimatePresence>
+        {quickOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            onClick={() => setQuickOpen(false)}
+            className="fixed inset-0 z-50 flex items-start justify-center pt-[13vh] px-4"
+            style={{ backgroundColor: 'rgba(0,0,0,0.48)', backdropFilter: 'blur(4px)' }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97, y: -6 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: -6 }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="apple-glass w-full max-w-[480px] rounded-[14px] overflow-hidden shadow-2xl"
+            >
+              <div className="flex items-center gap-2.5 px-3.5 h-11 border-b border-[var(--border-soft)]">
+                <Search className="w-4 h-4 text-[var(--muted)] shrink-0" />
+                <input
+                  ref={quickInputRef}
+                  value={quickQuery}
+                  onChange={(e) => {
+                    setQuickQuery(e.target.value);
+                    setQuickIdx(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown' && quickNotes.length > 0) {
+                      e.preventDefault();
+                      setQuickIdx((i) => (i + 1) % quickNotes.length);
+                    } else if (e.key === 'ArrowUp' && quickNotes.length > 0) {
+                      e.preventDefault();
+                      setQuickIdx((i) => (i - 1 + quickNotes.length) % quickNotes.length);
+                    } else if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (quickNotes.length > 0) {
+                        const target = quickNotes[Math.min(quickIdx, quickNotes.length - 1)];
+                        setActiveNote(target.id);
+                        setMode('editor');
+                        setQuickOpen(false);
+                      } else if (quickQuery.trim()) {
+                        createNewNote(quickQuery.trim(), activeNote?.folder || 'Inbox', `# ${quickQuery.trim()}\n\n`);
+                        setMode('editor');
+                        setQuickOpen(false);
+                        showToast(`Created "${quickQuery.trim()}"`);
+                      }
+                    }
+                  }}
+                  placeholder="Switch to note or type a new title to create…"
+                  className="w-full bg-transparent text-[13px] text-[var(--fg)] placeholder:text-[var(--meta)] outline-none"
+                />
+                <span className="kbd">⌘O</span>
+              </div>
+              <div className="max-h-72 overflow-y-auto p-1.5 space-y-0.5">
+                {quickNotes.slice(0, 12).map((n, idx) => {
+                  const selected = idx === Math.min(quickIdx, quickNotes.length - 1);
+                  const words = n.content.trim() ? n.content.trim().split(/\s+/).length : 0;
+                  return (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onMouseEnter={() => setQuickIdx(idx)}
+                      onClick={() => {
+                        setActiveNote(n.id);
+                        setMode('editor');
+                        setQuickOpen(false);
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-[7px] flex items-center justify-between gap-2 text-[12.5px] transition-colors cursor-pointer"
+                      style={{
+                        backgroundColor: selected ? 'var(--surface-elevated)' : 'transparent',
+                        color: selected ? 'var(--fg)' : 'var(--fg-2)',
+                      }}
+                    >
+                      <span className="truncate fw-510">{n.title}</span>
+                      <span className="mono text-[10.5px] text-[var(--meta)] shrink-0">
+                        {n.folder} · {words}w
+                      </span>
+                    </button>
+                  );
+                })}
+                {quickNotes.length === 0 && quickQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      createNewNote(quickQuery.trim(), activeNote?.folder || 'Inbox', `# ${quickQuery.trim()}\n\n`);
+                      setMode('editor');
+                      setQuickOpen(false);
+                      showToast(`Created "${quickQuery.trim()}"`);
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-[7px] text-[12.5px] text-[var(--accent)] hover:bg-[var(--surface-elevated)] cursor-pointer"
+                  >
+                    + Create &amp; open “{quickQuery.trim()}” (Enter)
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* ⌘K Command Palette + Instant Calculator */}
       <AnimatePresence>
         {commandPaletteOpen && (
@@ -618,6 +756,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
               <div className="shell-inner p-3 max-h-[70vh] overflow-y-auto divide-y divide-[var(--border-soft)] text-[12px]">
                 {[
                   ['Command Palette + Instant Calc / Units / Molar Mass', '⌘K'],
+                  ['Instant Quick Note Switcher (MRU / Create)', '⌘O'],
                   ['Accept Ambient Intent Copilot Suggestion', '⌘.'],
                   ['Live Lecture Mode (Timer + Finish & Polish)', '⌘⇧L'],
                   ['Insert Lecture Timestamp Bookmark', '⌘J'],

@@ -58,6 +58,7 @@ import {
   ProjectileArtifact,
   QuantumArtifact,
   RegressionArtifact,
+  SolverArtifact,
   Surface3DArtifact,
   SvdArtifact,
   VectorFieldArtifact,
@@ -145,7 +146,7 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
     }
 
     // 1. Embedded Interactive Artifact directive: :::artifact <kind> [optional expr]
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo)(?:\s+(.+))?$/i);
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve)(?:\s+(.+))?$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -168,7 +169,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'vectorfield'
             | 'quantum'
             | 'optics'
-            | 'algo',
+            | 'algo'
+            | 'solve',
           artifactExpr: (artifactMatch[2] ?? '').trim(),
         },
       });
@@ -302,10 +304,28 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
+    // 6b. Interactive Task Checkbox (- [ ] ... or - [x] ...)
+    const taskMatch = trimmed.match(/^[-*]\s+\[([ xX])\]\s+(.*)$/);
+    if (taskMatch) {
+      content.push({
+        type: 'taskBlock',
+        attrs: {
+          checked: taskMatch[1].toLowerCase() === 'x',
+          text: taskMatch[2],
+        },
+      });
+      i++;
+      continue;
+    }
+
     // 7. Bullet list
     if (/^[-*]\s+/.test(trimmed)) {
       const items: JSONContent[] = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+      while (
+        i < lines.length &&
+        /^[-*]\s+/.test(lines[i].trim()) &&
+        !/^[-*]\s+\[[ xX]\]\s+/.test(lines[i].trim())
+      ) {
         const itemText = lines[i].trim().replace(/^[-*]\s+/, '');
         const inline = parseInlineMarkdown(itemText);
         items.push({
@@ -423,7 +443,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve'].includes(rawKind)
           ? rawKind
           : 'projectile';
         const rawExpr = String(block.attrs?.artifactExpr ?? '').trim();
@@ -434,6 +454,12 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
         const alt = String(block.attrs?.alt || 'Image');
         const src = String(block.attrs?.src || '');
         if (src) out.push(`![${alt}](${src})`);
+        break;
+      }
+      case 'taskBlock': {
+        const checked = Boolean(block.attrs?.checked);
+        const text = String(block.attrs?.text ?? '');
+        out.push(`- [${checked ? 'x' : ' '}] ${text}`);
         break;
       }
       case 'markdownTable': {
@@ -689,6 +715,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <Sparkles className="w-4 h-4" />,
   },
   {
+    id: 'solve',
+    command: '/solve',
+    title: 'Step-by-Step STEM Solver',
+    description: 'Gaussian elimination Ax = b (2×2/3×3), quadratics & symbolic d/dx',
+    keywords: ['solve', 'linear', 'system', 'rref', 'gaussian', 'quadratic', 'algebra', 'artifact'],
+    icon: <Calculator className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -858,6 +892,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <OpticsArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'algo' ? (
         <GraphAlgoArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'solve' ? (
+        <SolverArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1176,7 +1212,74 @@ function createCustomExtensions(callbacksRef: React.MutableRefObject<EditorCallb
     },
   });
 
-  return [InlineMath, BlockMath, ArtifactBlock, InlineImage, MarkdownTable];
+  const TaskBlockNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, deleteNode }) => {
+    const checked = Boolean(node.attrs.checked);
+    const text = String(node.attrs.text ?? '');
+
+    return (
+      <NodeViewWrapper className="my-1.5 group flex items-center gap-2.5" contentEditable={false}>
+        <button
+          type="button"
+          onClick={() => updateAttributes({ checked: !checked })}
+          aria-label={checked ? 'Mark incomplete' : 'Mark complete'}
+          className="w-[17px] h-[17px] rounded-[5px] border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          style={{
+            backgroundColor: checked ? 'var(--accent)' : 'transparent',
+            borderColor: checked ? 'var(--accent)' : 'var(--border)',
+            color: checked ? 'var(--accent-on)' : 'transparent',
+          }}
+        >
+          {checked && <Check className="w-3 h-3 stroke-[2.6]" />}
+        </button>
+        <input
+          type="text"
+          value={text}
+          onChange={(e) => updateAttributes({ text: e.target.value })}
+          placeholder="Task item…"
+          className={`flex-1 bg-transparent text-[14.5px] outline-none ${
+            checked ? 'line-through text-[var(--meta)]' : 'text-[var(--fg)]'
+          }`}
+        />
+        <button
+          type="button"
+          onClick={() => deleteNode()}
+          title="Remove task"
+          className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--meta)] hover:text-[var(--fg)] cursor-pointer transition-opacity"
+        >
+          <X className="w-3 h-3" />
+        </button>
+      </NodeViewWrapper>
+    );
+  };
+
+  const TaskBlock = Node.create({
+    name: 'taskBlock',
+    group: 'block',
+    atom: true,
+    selectable: true,
+    addAttributes() {
+      return {
+        checked: { default: false },
+        text: { default: '' },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'div[data-type="task-block"]' }];
+    },
+    renderHTML({ HTMLAttributes }) {
+      return ['div', mergeAttributes({ 'data-type': 'task-block' }, HTMLAttributes)];
+    },
+    addNodeView() {
+      return ReactNodeViewRenderer(TaskBlockNodeView, {
+        stopEvent: ({ event }) => {
+          const target = event.target as HTMLElement | null;
+          return Boolean(target && target.closest('input, button'));
+        },
+      });
+    },
+  });
+
+  return [InlineMath, BlockMath, ArtifactBlock, InlineImage, MarkdownTable, TaskBlock];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1989,6 +2092,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .run();
         break;
       }
+      case 'solve': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'solve' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
       case 'compute': {
         ed.chain()
           .focus()
@@ -2031,14 +2144,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         ed.chain()
           .focus()
           .insertContent([
-            {
-              type: 'bulletList',
-              content: [
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '[ ] Review core definitions and theorems' }] }] },
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '[ ] Work through 2 practice derivations without notes' }] }] },
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '[ ] Check boundary conditions & units' }] }] },
-              ],
-            },
+            { type: 'taskBlock', attrs: { checked: false, text: 'Review core definitions and theorems' } },
+            { type: 'taskBlock', attrs: { checked: false, text: 'Work through 2 practice derivations without notes' } },
+            { type: 'taskBlock', attrs: { checked: false, text: 'Check boundary conditions & units' } },
             { type: 'paragraph' },
           ])
           .run();
