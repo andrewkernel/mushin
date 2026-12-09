@@ -52,7 +52,7 @@ const InlineMathText: React.FC<{ text: string }> = ({ text }) => {
 };
 
 export const PracticeView: React.FC = () => {
-  const { notes, activeNoteId, setMode, codexModel, codexEffort, showToast } = useWorkspaceStore();
+  const { notes, activeNoteId, setMode, createNewNote, codexModel, codexEffort, showToast } = useWorkspaceStore();
   const { setsByNoteId, generatingNoteId, generateForNote, lastGeneratedAt } = usePracticeStore();
 
   const activeNote = useMemo(
@@ -73,10 +73,34 @@ export const PracticeView: React.FC = () => {
     return [];
   }, [storedEntry, activeNote]);
 
-  const [studyTab, setStudyTab] = useState<'quiz' | 'flashcards'>('quiz');
+  const [studyTab, setStudyTab] = useState<'quiz' | 'exam' | 'flashcards'>('quiz');
+  const [examMinutes, setExamMinutes] = useState<5 | 10 | 20>(10);
+  const [examStatus, setExamStatus] = useState<'setup' | 'active' | 'submitted'>('setup');
+  const [examRemainingSec, setExamRemainingSec] = useState(600);
+  const [examAnswers, setExamAnswers] = useState<Record<number, number>>({});
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [cardIdx, setCardIdx] = useState(0);
   const [cardFlipped, setCardFlipped] = useState(false);
+
+  useEffect(() => {
+    if (examStatus !== 'active') return;
+    const id = window.setInterval(() => {
+      setExamRemainingSec((prev) => {
+        if (prev <= 1) {
+          setExamStatus('submitted');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [examStatus]);
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
   useEffect(() => {
     const saved = loadSavedSrsState();
@@ -209,6 +233,14 @@ export const PracticeView: React.FC = () => {
                 Practice Quiz
               </button>
               <button
+                onClick={() => setStudyTab('exam')}
+                className={`px-2.5 py-1 rounded-[5px] ${
+                  studyTab === 'exam' ? 'bg-[var(--surface-elevated)] text-[var(--fg)] fw-510' : 'text-[var(--muted)]'
+                }`}
+              >
+                Mock Exam
+              </button>
+              <button
                 onClick={() => setStudyTab('flashcards')}
                 className={`px-2.5 py-1 rounded-[5px] ${
                   studyTab === 'flashcards'
@@ -270,6 +302,207 @@ export const PracticeView: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Timed Mock Exam Mode */}
+        {studyTab === 'exam' && (
+          <div className="space-y-4">
+            {examStatus === 'setup' && (
+              <div className="shell-outer">
+                <div className="flex items-center justify-between px-3.5 py-2 text-[12px]">
+                  <span className="fw-510 text-[var(--fg)]">Timed Mock Exam — {activeNote.title}</span>
+                  <span className="mono text-[11px] text-[var(--meta)]">{questions.length} questions</span>
+                </div>
+                <div className="shell-inner p-5 space-y-4">
+                  <p className="text-[13px] text-[var(--muted)]">
+                    Simulate real exam conditions: hints and instant answer reveals are locked until you submit or time runs out.
+                  </p>
+                  <div className="flex items-center gap-2 text-[12px]">
+                    <span className="text-[var(--muted)]">Timer:</span>
+                    {([5, 10, 20] as const).map((mins) => (
+                      <button
+                        key={mins}
+                        onClick={() => setExamMinutes(mins)}
+                        className={`px-3 py-1 rounded-[6px] border ${
+                          examMinutes === mins
+                            ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                            : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]'
+                        }`}
+                      >
+                        {mins} min
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => {
+                      setExamAnswers({});
+                      setExamRemainingSec(examMinutes * 60);
+                      setExamStatus('active');
+                    }}
+                    className="btn-tactile h-9 px-4 rounded-[7px] text-[12.5px] fw-510"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                  >
+                    Start Timed Exam ({examMinutes}:00)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {examStatus === 'active' && (
+              <div className="space-y-4">
+                <div className="p-3 rounded-[9px] border border-[var(--accent)] bg-[var(--surface)] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 text-[12.5px]">
+                    <span className="mono text-[14px] fw-510 text-[var(--accent)]">
+                      {formatTimer(examRemainingSec)}
+                    </span>
+                    <span className="text-[var(--muted)]">
+                      Answered {Object.keys(examAnswers).length} / {questions.length}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setExamStatus('submitted')}
+                    className="btn-tactile h-8 px-3.5 rounded-[7px] text-[12px] fw-510"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                  >
+                    Submit Exam
+                  </button>
+                </div>
+
+                {questions.map((eq, qIdx) => (
+                  <div key={eq.id} className="shell-outer">
+                    <div className="flex items-center justify-between px-3.5 py-2 text-[11.5px]">
+                      <span className="fw-510 text-[var(--fg)]">Question {qIdx + 1} · {eq.concept}</span>
+                      {examAnswers[qIdx] !== undefined && (
+                        <span className="mono text-[10.5px] text-[var(--accent)]">Answered</span>
+                      )}
+                    </div>
+                    <div className="shell-inner p-4 space-y-3">
+                      <p className="text-[14px] leading-relaxed text-[var(--fg)]">
+                        <InlineMathText text={eq.prompt} />
+                      </p>
+                      {eq.latex && (
+                        <div className="py-2 px-3 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)] text-center overflow-x-auto">
+                          <MathBlock latex={eq.latex} display />
+                        </div>
+                      )}
+                      <div className="space-y-1.5">
+                        {eq.options.map((opt, oIdx) => {
+                          const picked = examAnswers[qIdx] === oIdx;
+                          return (
+                            <button
+                              key={oIdx}
+                              onClick={() => setExamAnswers((prev) => ({ ...prev, [qIdx]: oIdx }))}
+                              className={`w-full text-left px-3 py-2 rounded-[6px] border text-[13px] transition-colors ${
+                                picked
+                                  ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                                  : 'border-[var(--border-soft)] bg-[var(--bg)] text-[var(--fg-2)] hover:border-[var(--border)]'
+                              }`}
+                            >
+                              <span className="mono text-[11px] text-[var(--meta)] mr-2">
+                                {String.fromCharCode(65 + oIdx)}.
+                              </span>
+                              <InlineMathText text={opt} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {examStatus === 'submitted' &&
+              (() => {
+                const correctCount = questions.reduce(
+                  (acc, eq, idx) => acc + (examAnswers[idx] === eq.correctIndex ? 1 : 0),
+                  0
+                );
+                const pct = questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 0;
+                const usedSec = examMinutes * 60 - examRemainingSec;
+                return (
+                  <div className="space-y-4">
+                    <div className="shell-outer">
+                      <div className="shell-inner p-5 flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                          <div className="text-[18px] font-semibold text-[var(--fg)]">
+                            Exam Score: {correctCount} / {questions.length} ({pct}%)
+                          </div>
+                          <div className="mono text-[11.5px] text-[var(--muted)] mt-1">
+                            Time used: {formatTimer(usedSec)} · Source: {activeNote.title}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => {
+                              const md = [
+                                `# Mock Exam Review — ${activeNote.title}`,
+                                '',
+                                `**Score:** ${correctCount}/${questions.length} (${pct}%) · **Time:** ${formatTimer(usedSec)}`,
+                                '',
+                                ...questions.map((eq, idx) => {
+                                  const picked = examAnswers[idx];
+                                  const ok = picked === eq.correctIndex;
+                                  return [
+                                    `## Q${idx + 1}: ${eq.concept} (${ok ? 'Correct' : 'Needs Review'})`,
+                                    '',
+                                    eq.prompt,
+                                    '',
+                                    `- **Correct Answer:** ${eq.options[eq.correctIndex]}`,
+                                    `- **Explanation:** ${eq.explanation}`,
+                                    '',
+                                  ].join('\n');
+                                }),
+                              ].join('\n');
+                              createNewNote(`Exam Review — ${activeNote.title}`, 'Reports', md);
+                              showToast('Saved Exam Review to Reports');
+                            }}
+                            className="btn-quiet h-8 px-3 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] text-[12px] text-[var(--fg)]"
+                          >
+                            Save Review to Notes
+                          </button>
+                          <button
+                            onClick={() => setExamStatus('setup')}
+                            className="btn-tactile h-8 px-3 rounded-[7px] text-[12px] fw-510"
+                            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                          >
+                            Retake Exam
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {questions.map((eq, idx) => {
+                      const picked = examAnswers[idx];
+                      const ok = picked === eq.correctIndex;
+                      return (
+                        <div
+                          key={eq.id}
+                          className="p-4 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface)] space-y-2 text-[12.5px]"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="fw-510 text-[var(--fg)]">
+                              Q{idx + 1}. {eq.concept}
+                            </span>
+                            <span className={ok ? 'text-emerald-400 fw-510' : 'text-red-400 fw-510'}>
+                              {ok ? 'Correct' : 'Missed'}
+                            </span>
+                          </div>
+                          <p className="text-[var(--fg-2)]">
+                            <InlineMathText text={eq.prompt} />
+                          </p>
+                          <div className="text-[var(--muted)]">
+                            <span className="fw-510 text-[var(--fg)]">Answer: </span>
+                            <InlineMathText text={eq.options[eq.correctIndex]} /> —{' '}
+                            <InlineMathText text={eq.explanation} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+          </div>
+        )}
 
         {/* SM-2 Flashcards Mode */}
         {studyTab === 'flashcards' && (

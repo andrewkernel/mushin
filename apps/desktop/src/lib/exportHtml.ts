@@ -759,11 +759,35 @@ function buildFourierArtifactMarkup(): string {
   </section>`;
 }
 
+function buildComputeArtifactMarkup(): string {
+  return `
+  <section class="shell-outer artifact-card" id="mushin-compute-sim" aria-label="STEM Compute Cell">
+    <div class="shell-header">
+      <div class="shell-title-group">
+        <span class="shell-title">STEM Compute Cell</span>
+        <span class="pill-tag mono">Offline Live Eval</span>
+      </div>
+    </div>
+    <div class="shell-inner">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+        <textarea id="compute-script" rows="6" spellcheck="false" class="mono" style="width:100%;padding:10px;border-radius:7px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:12px;line-height:1.55;resize:vertical;"># Offline STEM Compute Cell
+v0 = 24
+theta = 45 * pi / 180
+g = 9.81
+range_m = v0^2 * sin(2 * theta) / g
+max_h = (v0 * sin(theta))^2 / (2 * g)</textarea>
+        <div id="compute-output" class="mono" style="padding:10px;border-radius:7px;border:1px solid var(--border-soft);background:var(--bg);font-size:12px;line-height:1.7;"></div>
+      </div>
+    </div>
+  </section>`;
+}
+
 function buildInlineInteractiveScript(
   hasProjectile: boolean,
   hasSvd: boolean,
   hasPlot: boolean,
   hasFourier: boolean,
+  hasCompute: boolean,
   mindMapData: { title: string; folder: string; backlinks: string[]; headings: ExtractedHeading[] }
 ): string {
   const parts: string[] = [];
@@ -1467,6 +1491,74 @@ function buildInlineInteractiveScript(
 `);
   }
 
+  if (hasCompute) {
+    parts.push(`
+  (function() {
+    var root = document.getElementById('mushin-compute-sim');
+    if (!root) return;
+    var ta = document.getElementById('compute-script');
+    var out = document.getElementById('compute-output');
+    var FNS = { sin: Math.sin, cos: Math.cos, tan: Math.tan, exp: Math.exp, ln: Math.log, log: Math.log10, sqrt: Math.sqrt, abs: Math.abs };
+    function evalSafe(expr) {
+      var toks = [], i = 0;
+      while (i < expr.length) {
+        var c = expr[i];
+        if (/\\s/.test(c)) { i++; continue; }
+        if (/[0-9.]/.test(c)) { var n = ''; while (i < expr.length && /[0-9.]/.test(expr[i])) n += expr[i++]; toks.push({ t: 'n', v: Number(n) }); continue; }
+        if (/[a-zA-Z]/.test(c)) { var id = ''; while (i < expr.length && /[a-zA-Z0-9_]/.test(expr[i])) id += expr[i++]; toks.push({ t: 'id', v: id.toLowerCase() }); continue; }
+        if ('()+-*/^'.indexOf(c) !== -1) { toks.push({ t: c, v: c }); i++; continue; }
+        return NaN;
+      }
+      var p = 0;
+      function pk() { return toks[p]; }
+      function parseAdd() { var l = parseMul(); while (pk() && (pk().t === '+' || pk().t === '-')) { var op = toks[p++].t; var r = parseMul(); l = op === '+' ? l + r : l - r; } return l; }
+      function parseMul() { var l = parsePow(); while (pk() && (pk().t === '*' || pk().t === '/')) { var op = toks[p++].t; var r = parsePow(); l = op === '*' ? l * r : l / r; } return l; }
+      function parsePow() { var l = parseUn(); if (pk() && pk().t === '^') { p++; return Math.pow(l, parsePow()); } return l; }
+      function parseUn() { if (pk() && pk().t === '-') { p++; return -parseUn(); } if (pk() && pk().t === '+') { p++; return parseUn(); } return parsePri(); }
+      function parsePri() {
+        var tk = pk(); if (!tk) return NaN;
+        if (tk.t === 'n') { p++; return tk.v; }
+        if (tk.t === '(') { p++; var v = parseAdd(); if (pk() && pk().t === ')') p++; return v; }
+        if (tk.t === 'id') {
+          p++;
+          if (tk.v === 'pi') return Math.PI;
+          if (tk.v === 'e') return Math.E;
+          if (FNS[tk.v] && pk() && pk().t === '(') { p++; var arg = parseAdd(); if (pk() && pk().t === ')') p++; return FNS[tk.v](arg); }
+        }
+        return NaN;
+      }
+      var res = parseAdd();
+      return p === toks.length ? res : NaN;
+    }
+    function runCell() {
+      var vars = {}, html = [];
+      ta.value.split('\\n').forEach(function(raw) {
+        var s = raw.trim();
+        if (!s || s[0] === '#' || s.slice(0, 2) === '//') return;
+        var m = s.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\\s*=\\s*(.+)$/);
+        var name = m ? m[1] : 'result';
+        var rhs = m ? m[2] : s;
+        var expanded = rhs.replace(/\\b([a-zA-Z_][a-zA-Z0-9_]*)\\b/g, function(w, _p, off, full) {
+          if (full[off + w.length] === '(') return w;
+          var k = w.toLowerCase();
+          return (k in vars) ? (vars[k] < 0 ? '(' + vars[k] + ')' : String(vars[k])) : w;
+        });
+        var val = evalSafe(expanded);
+        if (!isNaN(val) && isFinite(val)) {
+          if (m) vars[name.toLowerCase()] = val;
+          html.push('<div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border-soft);padding:2px 0;"><span style="color:var(--muted);">' + name + '</span><span style="color:var(--accent);font-weight:500;">' + Number(val.toFixed(6)) + '</span></div>');
+        } else {
+          html.push('<div style="color:#f87171;">' + name + ': syntax error</div>');
+        }
+      });
+      out.innerHTML = html.join('') || '<span style="color:var(--muted);">Type expressions to evaluate…</span>';
+    }
+    ta.addEventListener('input', runCell);
+    runCell();
+  })();
+`);
+  }
+
   parts.push('})();');
   return parts.join('\n');
 }
@@ -1494,6 +1586,10 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     lowerContent.includes(':::artifact fourier') ||
     lowerContent.includes('<!-- artifact:fourier') ||
     lowerContent.includes('/fourier');
+  const hasCompute =
+    lowerContent.includes(':::artifact compute') ||
+    lowerContent.includes('<!-- artifact:compute') ||
+    lowerContent.includes('/compute');
 
   const exportDate = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
@@ -1540,7 +1636,7 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     ? 'background-image: radial-gradient(circle at 18% 12%, rgba(192,132,252,0.10), transparent 42%), radial-gradient(circle at 82% 8%, rgba(99,102,241,0.08), transparent 36%);'
     : '';
 
-  const inlineJs = buildInlineInteractiveScript(hasProjectile, hasSvd, hasPlot, hasFourier, {
+  const inlineJs = buildInlineInteractiveScript(hasProjectile, hasSvd, hasPlot, hasFourier, hasCompute, {
     title: note.title,
     folder: note.folder,
     backlinks: allBacklinks,
@@ -2161,6 +2257,7 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     ${hasSvd ? buildSvdArtifactMarkup() : ''}
     ${hasPlot ? buildPlotArtifactMarkup() : ''}
     ${hasFourier ? buildFourierArtifactMarkup() : ''}
+    ${hasCompute ? buildComputeArtifactMarkup() : ''}
 
     <footer>
       <span>Self-contained interactive HTML · Works 100% offline · Zero cloud lock-in</span>

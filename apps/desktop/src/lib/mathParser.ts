@@ -1076,6 +1076,58 @@ function hasStrongMathSignal(candidate: string, ast: AstNode): boolean {
  * and multi-token expressions with spaces (`sin(2*theta)^2 + cos(2*theta)^2`,
  * `lim(x->0) sin(x)/x`).
  */
+const CHEM_ELEMENTS = new Set([
+  'H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O', 'F', 'Ne',
+  'Na', 'Mg', 'Al', 'Si', 'P', 'S', 'Cl', 'Ar', 'K', 'Ca',
+  'Fe', 'Cu', 'Zn', 'Ag', 'Au', 'Hg', 'Pb', 'Br', 'I', 'Mn',
+  'Cr', 'Ni', 'Co', 'Ti', 'Ba', 'Sr', 'Sn', 'Pt', 'U',
+]);
+
+/**
+ * Converts common chemical formulas (e.g. H2O, CO2, H2SO4, C6H12O6, Fe2O3)
+ * into clean upright KaTeX LaTeX without requiring external mhchem plugins.
+ */
+export function convertChemistryToLatex(raw: string): string | null {
+  const s = raw.trim();
+  // Must contain at least one digit (to avoid matching plain words like "No" or "In")
+  if (!/\d/.test(s) || !/^[A-Z][A-Za-z0-9()]+$/.test(s)) return null;
+  let i = 0;
+  let out = '';
+  let elementCount = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === '(' || ch === ')') {
+      out += ch;
+      i++;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      let digits = '';
+      while (i < s.length && /[0-9]/.test(s[i])) digits += s[i++];
+      out += `_{${digits}}`;
+      continue;
+    }
+    if (/[A-Z]/.test(ch)) {
+      const two = s.slice(i, i + 2);
+      if (two.length === 2 && /[a-z]/.test(two[1]) && CHEM_ELEMENTS.has(two)) {
+        out += `\\mathrm{${two}}`;
+        elementCount++;
+        i += 2;
+        continue;
+      }
+      if (CHEM_ELEMENTS.has(ch)) {
+        out += `\\mathrm{${ch}}`;
+        elementCount++;
+        i += 1;
+        continue;
+      }
+      return null;
+    }
+    return null;
+  }
+  return elementCount >= 1 ? out : null;
+}
+
 export function detectMathAtCursor(text: string, cursorPos: number): MathMatch | null {
   const before = text.slice(0, cursorPos);
   if (!before || /\s$/.test(before)) return null;
@@ -1097,6 +1149,24 @@ export function detectMathAtCursor(text: string, cursorPos: number): MathMatch |
     chunks.push({ text: m[0], start: m.index, end: m.index + m[0].length });
   }
   if (chunks.length === 0) return null;
+
+  // Check if the final token is a clean chemical formula (e.g. H2O, H2SO4, C6H12O6)
+  const lastChunk = chunks[chunks.length - 1];
+  const chemLatex = convertChemistryToLatex(lastChunk.text);
+  if (chemLatex) {
+    return {
+      start: lineOffset + lastChunk.start,
+      end: cursorPos,
+      raw: lastChunk.text,
+      suggestions: [
+        {
+          label: 'Chemical formula',
+          latex: chemLatex,
+          rawReplacement: `$${chemLatex}$`,
+        },
+      ],
+    };
+  }
 
   // Try expanding backwards up to 8 whitespace-separated chunks to capture phrases like:
   // `sin(2*theta)^2 + cos(2*theta)^2` or `lim(x->0) sin(x)/x`

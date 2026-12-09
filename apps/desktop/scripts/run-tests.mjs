@@ -57,6 +57,15 @@ test('mathParser: avoids false positives on prose and URLs', () => {
   assert.equal(mathParser.detectMathAtCursor('https://github.com/andrewkernel/mushin', 38), null);
 });
 
+test('mathParser: converts chemical formulas (H2O, H2SO4, C6H12O6) cleanly without false positives', () => {
+  assert.equal(mathParser.convertChemistryToLatex('H2O'), '\\mathrm{H}_{2}\\mathrm{O}');
+  assert.equal(mathParser.convertChemistryToLatex('H2SO4'), '\\mathrm{H}_{2}\\mathrm{S}\\mathrm{O}_{4}');
+  assert.equal(mathParser.convertChemistryToLatex('C6H12O6'), '\\mathrm{C}_{6}\\mathrm{H}_{12}\\mathrm{O}_{6}');
+  assert.equal(mathParser.convertChemistryToLatex('Hello'), null);
+  const match = mathParser.detectMathAtCursor('React H2SO4', 11);
+  assert.ok(match && match.raw === 'H2SO4' && match.suggestions[0].latex.includes('\\mathrm{H}_{2}'));
+});
+
 test('mathEval: safely evaluates numerical functions without eval()', () => {
   const f1 = mathEval.compileMathFn('2x + 3');
   assert.ok(f1.fn);
@@ -121,6 +130,20 @@ test('exportHtml: generates valid zero-CDN offline interactive HTML (including /
   const fScriptMatch = fourierHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(fScriptMatch, 'Expected inline Fourier script block');
   new Function(fScriptMatch[1]);
+
+  const computeNote = {
+    id: 'compute-test',
+    title: 'Kinematics Lab',
+    folder: 'Physics',
+    updatedAt: 'Now',
+    content: '# Kinematics Lab\n\n:::artifact compute\n\nVerify values.',
+    backlinks: [],
+  };
+  const computeHtml = exportHtml.buildPortableHtml(computeNote, theme);
+  assert.ok(computeHtml.includes('mushin-compute-sim'), 'Expected interactive Compute Cell markup');
+  const cScriptMatch = computeHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(cScriptMatch, 'Expected inline Compute Cell script block');
+  new Function(cScriptMatch[1]);
 });
 
 test('themeCustomizer: strips external CSS imports/URLs and round-trips portable theme JSON', () => {
