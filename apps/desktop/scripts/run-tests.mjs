@@ -68,6 +68,7 @@ const dimensionalAnalysis = await loadTsModule('src/lib/dimensionalAnalysis.ts')
 const truthTableMath = await loadTsModule('src/lib/truthTableMath.ts');
 const statsMath = await loadTsModule('src/lib/statsMath.ts');
 const draftJournal = await loadTsModule('src/lib/draftJournal.ts');
+const odeMath = await loadTsModule('src/lib/odeMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -889,4 +890,31 @@ test('exportHtml: renders Markdown tables, Obsidian callouts, and interactive ch
   assert.ok(html.includes('Energy Conservation'));
   assert.ok(html.includes('md-task-list'));
   assert.ok(html.includes('checked'));
+});
+
+test('odeMath: safely compiles dy/dx = f(x, y), builds slope field, and integrates RK4 curves', () => {
+  const fn = odeMath.compileOdeFn('y');
+  assert.ok(fn);
+  // dy/dx = y with y(0) = 1 -> y(1) = e ≈ 2.71828
+  const bounds = { xMin: -2, xMax: 2, yMin: -4, yMax: 4 };
+  const segs = odeMath.computeSlopeField(fn, bounds, 9, 7);
+  assert.equal(segs.length, 63);
+
+  const pts = odeMath.integrateRk4Bidirectional(fn, 0, 1, bounds, 0.05, 40);
+  const atOne = pts.find((p) => Math.abs(p.x - 1) < 0.03);
+  assert.ok(atOne);
+  assert.ok(Math.abs(atOne.y - Math.E) < 1e-4, `Expected ~e, got ${atOne.y}`);
+
+  // Reject invalid syntax cleanly
+  assert.equal(odeMath.compileOdeFn('y + * 2'), null);
+});
+
+test('quickCalc: evaluates instant stats and boolean truth tables offline', () => {
+  const st = quickCalc.evaluateQuickQuery('stats 10, 12, 14, 16, 18');
+  assert.ok(st);
+  assert.ok(st.value.includes('μ=14.000'));
+
+  const tr = quickCalc.evaluateQuickQuery('truth (A -> B) <-> (!A || B)');
+  assert.ok(tr);
+  assert.ok(tr.value.includes('Tautology'));
 });

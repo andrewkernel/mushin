@@ -9,6 +9,8 @@ import {
   symbolicIntegrate,
 } from './symbolicMath';
 import { checkDimensionalConsistency } from './dimensionalAnalysis';
+import { computeDescriptiveStats, parseNumericDataset } from './statsMath';
+import { generateTruthTable } from './truthTableMath';
 
 export interface QuickCalcResult {
   kind: 'math' | 'unit' | 'base' | 'element' | 'molar' | 'constant' | 'symbolic';
@@ -93,6 +95,40 @@ export function evaluateQuickQuery(raw: string): QuickCalcResult | null {
         value: res.consistent ? `✓ Consistent ${res.lhsDim}` : `✗ ${res.lhsDim} ≠ ${res.rhsDim}`,
         insertText: `\`${res.lhs}\` ${res.lhsDim} ${res.consistent ? '=' : '≠'} \`${res.rhs}\` ${res.rhsDim}`,
         detail: res.consistent ? 'Dimensionally valid SI equation' : 'Dimensional mismatch detected',
+      };
+    }
+  }
+
+  // 0f. Instant lab statistics: "stats 10, 12, 14, 16, 18"
+  const statsMatch = q.match(/^stats?\s+(.+)$/i);
+  if (statsMatch) {
+    const vals = parseNumericDataset(statsMatch[1]);
+    const stats = computeDescriptiveStats(vals);
+    if (stats) {
+      const ciLo = stats.mean - stats.ci95Half;
+      const ciHi = stats.mean + stats.ci95Half;
+      return {
+        kind: 'symbolic',
+        label: `Stats (n=${stats.count})`,
+        value: `μ=${stats.mean.toFixed(3)} · s=${stats.stdSample.toFixed(3)} · med=${stats.median.toFixed(3)}`,
+        insertText: `**Stats ($n=${stats.count}$):** $\\bar{x} = ${stats.mean.toFixed(3)}$, $s = ${stats.stdSample.toFixed(3)}$, median $= ${stats.median.toFixed(3)}$, 95% CI $[${ciLo.toFixed(3)},\\,${ciHi.toFixed(3)}]$`,
+        detail: `95% CI [${ciLo.toFixed(2)}, ${ciHi.toFixed(2)}] · IQR ${stats.iqr.toFixed(2)}`,
+      };
+    }
+  }
+
+  // 0g. Instant Boolean truth table classifier: "truth (A -> B) <-> (!A || B)"
+  const truthMatch = q.match(/^truth\s+(.+)$/i);
+  if (truthMatch) {
+    const table = generateTruthTable(truthMatch[1]);
+    if (!table.error && table.rows.length > 0) {
+      const trueCount = table.rows.filter((r) => r.output).length;
+      return {
+        kind: 'symbolic',
+        label: `Logic: ${table.expression}`,
+        value: `${table.classification} (${trueCount}/${table.rows.length} True)`,
+        insertText: `**${table.classification}** for \`${table.expression}\` (${trueCount}/${table.rows.length} rows true). DNF: \`${table.dnf}\``,
+        detail: `DNF: ${table.dnf}`,
       };
     }
   }

@@ -885,8 +885,9 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
               </div>
               <div className="shell-inner p-3 max-h-[70vh] overflow-y-auto divide-y divide-[var(--border-soft)] text-[12px]">
                 {[
-                  ['Command Palette + Instant Calc / Units / Molar Mass', '⌘K'],
+                  ['Command Palette (d/dx, int, solve, dim, stats, truth)', '⌘K'],
                   ['Instant Quick Note Switcher (MRU / Create)', '⌘O'],
+                  ['Live Wikilink Autocomplete & Create Note', '[['],
                   ['Accept Ambient Intent Copilot Suggestion', '⌘.'],
                   ['Live Lecture Mode (Timer + Finish & Polish)', '⌘⇧L'],
                   ['Insert Lecture Timestamp Bookmark', '⌘J'],
@@ -896,7 +897,8 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
                   ['AI Universal Math Interpreter', '⌘M'],
                   ['Accept Math / Chemistry Preview', 'Space / Tab'],
                   ['Switch Math Grouping (x²+4 ↔ x²⁺⁴)', '↑ / ↓'],
-                  ['Insert Lab (/quantum, /optics, /algo, /surface3d…)', '/'],
+                  ['Insert Lab (/ode, /solve, /stats, /truth, /units, /quantum…)', '/'],
+                  ['Insert Rich Block (/table, /checklist, /callout, /code)', '/'],
                   ['Paste Inline Screenshot into Note', '⌘V'],
                   ['Export Print-Ready PDF', '⌘P'],
                   ['Toggle Distraction-Free Zen Mode', '⌘⇧F / ⌘⇧Z'],

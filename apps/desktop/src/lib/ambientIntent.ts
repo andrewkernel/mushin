@@ -123,6 +123,12 @@ const ARTIFACT_RULES: ArtifactRule[] = [
     pattern: /\b(?:compute\s+cell|verify\s+numerically|plug\s+in\s+numbers|calculator)\b/i,
   },
   {
+    id: 'ode',
+    title: 'Insert ODE Slope Field & RK4 Lab',
+    subtitle: 'Interactive dy/dx = f(x, y) direction field & solution curves',
+    pattern: /\b(?:slope\s+field|direction\s+field|differential\s+equation|dy\/dx|ode|runge[- ]kutta|rk4)\b/i,
+  },
+  {
     id: 'plot',
     title: 'Insert Function Plotter',
     subtitle: 'Interactive 2D f(x) curve plotter',

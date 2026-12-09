@@ -29,6 +29,12 @@ import { solveAlgebraicEquation, symbolicDifferentiate } from '../lib/symbolicMa
 import { checkDimensionalConsistency } from '../lib/dimensionalAnalysis';
 import { generateTruthTable } from '../lib/truthTableMath';
 import { computeDescriptiveStats, parseNumericDataset } from '../lib/statsMath';
+import {
+  compileOdeFn,
+  computeSlopeField,
+  integrateRk4Bidirectional,
+  ODE_PRESETS,
+} from '../lib/odeMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -2907,6 +2913,179 @@ export const StatsArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
         ) : (
           <div className="text-[11.5px] text-[var(--muted)]">Enter at least one numeric measurement.</div>
         )}
+      </div>
+    </div>
+  );
+};
+
+export const OdeArtifact: React.FC<ArtifactProps> = ({ onExport, initialExpr }) => {
+  const [expr, setExpr] = useState(initialExpr || ODE_PRESETS[0].expr);
+  const [x0, setX0] = useState(ODE_PRESETS[0].x0);
+  const [y0, setY0] = useState(ODE_PRESETS[0].y0);
+  const bounds = useMemo(() => ({ xMin: -4, xMax: 4, yMin: -4, yMax: 4 }), []);
+
+  const W = 480;
+  const H = 220;
+  const pad = 26;
+  const toSvgX = (x: number) => pad + ((x - bounds.xMin) / (bounds.xMax - bounds.xMin)) * (W - pad * 2);
+  const toSvgY = (y: number) => H - pad - ((y - bounds.yMin) / (bounds.yMax - bounds.yMin)) * (H - pad * 2);
+
+  const { valid, segments, curvePath, slopeAtIc } = useMemo(() => {
+    const fn = compileOdeFn(expr);
+    if (!fn) {
+      return { valid: false, segments: [], curvePath: '', slopeAtIc: null as number | null };
+    }
+    const mapX = (x: number) => pad + ((x - bounds.xMin) / (bounds.xMax - bounds.xMin)) * (W - pad * 2);
+    const mapY = (y: number) => H - pad - ((y - bounds.yMin) / (bounds.yMax - bounds.yMin)) * (H - pad * 2);
+    const segs = computeSlopeField(fn, bounds, 17, 11);
+    const pts = integrateRk4Bidirectional(fn, x0, y0, bounds, 0.05, 220);
+    const path = pts
+      .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${mapX(p.x).toFixed(1)},${mapY(p.y).toFixed(1)}`)
+      .join(' ');
+    const s0 = fn(x0, y0);
+    return {
+      valid: true,
+      segments: segs,
+      curvePath: path,
+      slopeAtIc: Number.isFinite(s0) ? s0 : null,
+    };
+  }, [expr, x0, y0, bounds]);
+
+  const handleCanvasClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * W;
+    const py = ((e.clientY - rect.top) / rect.height) * H;
+    const nx = bounds.xMin + ((px - pad) / (W - pad * 2)) * (bounds.xMax - bounds.xMin);
+    const ny = bounds.yMin + ((H - pad - py) / (H - pad * 2)) * (bounds.yMax - bounds.yMin);
+    setX0(Math.max(bounds.xMin, Math.min(bounds.xMax, Number(nx.toFixed(2)))));
+    setY0(Math.max(bounds.yMin, Math.min(bounds.yMax, Number(ny.toFixed(2)))));
+  };
+
+  return (
+    <div className="shell-outer">
+      <div className="shell-inner p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] uppercase tracking-[0.06em] fw-510 text-[var(--fg)]">
+              ODE Slope Field &amp; RK4 Lab
+            </span>
+            <div className="flex items-center gap-1 flex-wrap">
+              {ODE_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setExpr(p.expr);
+                    setX0(p.x0);
+                    setY0(p.y0);
+                  }}
+                  className={`px-2 py-0.5 rounded-[5px] text-[10.5px] cursor-pointer transition-colors ${
+                    expr === p.expr
+                      ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                      : 'bg-[var(--bg)] border border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {onExport && (
+            <button
+              type="button"
+              onClick={onExport}
+              className="btn-quiet text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="mono text-[12px] text-[var(--muted)]">dy/dx =</span>
+          <input
+            type="text"
+            value={expr}
+            onChange={(e) => setExpr(e.target.value)}
+            placeholder="e.g. y * (1 - y / 3)"
+            className="flex-1 min-w-[180px] h-7 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12.5px] mono text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+          />
+          <span className="mono text-[11px] text-[var(--meta)]">
+            IC ({x0.toFixed(1)}, {y0.toFixed(1)})
+            {slopeAtIc !== null ? ` · slope ${slopeAtIc.toFixed(2)}` : ''}
+          </span>
+        </div>
+
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          onClick={handleCanvasClick}
+          className="w-full h-[210px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)] cursor-crosshair select-none"
+        >
+          {/* Axes */}
+          <line x1={pad} y1={toSvgY(0)} x2={W - pad} y2={toSvgY(0)} stroke="var(--border)" strokeWidth="1" />
+          <line x1={toSvgX(0)} y1={pad} x2={toSvgX(0)} y2={H - pad} stroke="var(--border)" strokeWidth="1" />
+          {/* Tangent slope field segments */}
+          {segments.map((seg, idx) => {
+            const cx = toSvgX(seg.x);
+            const cy = toSvgY(seg.y);
+            const halfLen = 7.5;
+            const scaleX = (W - pad * 2) / (bounds.xMax - bounds.xMin);
+            const scaleY = (H - pad * 2) / (bounds.yMax - bounds.yMin);
+            const vx = seg.dx * scaleX;
+            const vy = -seg.dy * scaleY;
+            const vn = Math.hypot(vx, vy) || 1;
+            const ux = (vx / vn) * halfLen;
+            const uy = (vy / vn) * halfLen;
+            return (
+              <line
+                key={idx}
+                x1={cx - ux}
+                y1={cy - uy}
+                x2={cx + ux}
+                y2={cy + uy}
+                stroke="var(--muted)"
+                strokeOpacity="0.55"
+                strokeWidth="1.25"
+                strokeLinecap="round"
+              />
+            );
+          })}
+          {/* RK4 solution trajectory */}
+          {curvePath && (
+            <path
+              d={curvePath}
+              fill="none"
+              stroke="var(--accent)"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          )}
+          {/* Initial condition handle */}
+          <circle
+            cx={toSvgX(x0)}
+            cy={toSvgY(y0)}
+            r="5"
+            fill="var(--accent)"
+            stroke="var(--bg)"
+            strokeWidth="2"
+          />
+          <text x={W - pad - 2} y={toSvgY(0) - 5} textAnchor="end" fontSize="9.5" fill="var(--meta)" className="mono">
+            x
+          </text>
+          <text x={toSvgX(0) + 6} y={pad + 8} fontSize="9.5" fill="var(--meta)" className="mono">
+            y
+          </text>
+        </svg>
+
+        <div className="flex items-center justify-between text-[11px] text-[var(--meta)]">
+          <span>
+            {valid
+              ? 'Click anywhere on the slope field to set a new initial condition (x₀, y₀).'
+              : 'Enter a valid expression in x and y (e.g. x - y, cos(x) - 0.5*y).'}
+          </span>
+          <span className="mono">RK4 h = 0.05</span>
+        </div>
       </div>
     </div>
   );

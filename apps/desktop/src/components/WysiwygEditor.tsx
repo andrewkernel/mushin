@@ -55,6 +55,7 @@ import {
   FunctionPlotArtifact,
   GraphAlgoArtifact,
   MatrixArtifact,
+  OdeArtifact,
   OpticsArtifact,
   ProbabilityArtifact,
   ProjectileArtifact,
@@ -151,7 +152,7 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
     }
 
     // 1. Embedded Interactive Artifact directive: :::artifact <kind> [optional expr]
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats)(?:\s+(.+))?$/i);
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats|ode)(?:\s+(.+))?$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -178,7 +179,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'solve'
             | 'units'
             | 'truth'
-            | 'stats',
+            | 'stats'
+            | 'ode',
           artifactExpr: (artifactMatch[2] ?? '').trim(),
         },
       });
@@ -462,7 +464,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats', 'ode'].includes(rawKind)
           ? rawKind
           : 'projectile';
         const rawExpr = String(block.attrs?.artifactExpr ?? '').trim();
@@ -774,6 +776,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <BarChart3 className="w-4 h-4" />,
   },
   {
+    id: 'ode',
+    command: '/ode',
+    title: 'ODE Slope Field & RK4 Lab',
+    description: 'Interactive dy/dx = f(x, y) tangent field & click-to-trace RK4 curves',
+    keywords: ['ode', 'differential', 'slope', 'field', 'rk4', 'dydx', 'phase', 'artifact'],
+    icon: <TrendingUp className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -951,6 +961,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <TruthTableArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'stats' ? (
         <StatsArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'ode' ? (
+        <OdeArtifact initialExpr={rawExpr || undefined} onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -2386,6 +2398,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'stats' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'ode': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'ode' } },
             { type: 'paragraph' },
           ])
           .run();
