@@ -108,6 +108,14 @@ const studyAdvanced = await loadTsModule('src/lib/studyAdvanced.ts');
 const vaultReliability = await loadTsModule('src/lib/vaultReliability.ts');
 const interopEngines = await loadTsModule('src/lib/interopEngines.ts');
 const platformEngines = await loadTsModule('src/lib/platformEngines.ts');
+const editorCoreWave8 = await loadTsModule('src/lib/editorCoreWave8.ts');
+const aiCopilotWave8 = await loadTsModule('src/lib/aiCopilotWave8.ts');
+const researchGraphWave8 = await loadTsModule('src/lib/researchGraphWave8.ts');
+const studyWave9 = await loadTsModule('src/lib/studyWave9.ts');
+const vaultSyncWave9 = await loadTsModule('src/lib/vaultSyncWave9.ts');
+const publishWave9 = await loadTsModule('src/lib/publishWave9.ts');
+const securitySdkWave10 = await loadTsModule('src/lib/securitySdkWave10.ts');
+const appleGrowthWave10 = await loadTsModule('src/lib/appleGrowthWave10.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -1511,4 +1519,156 @@ test('SPEC-177, 178, 180, 187, 199 (platformEngines): keybinding conflicts, WCAG
   assert.equal(wrap.totalEquations, 1);
   assert.equal(wrap.totalLabs, 1);
   assert.equal(wrap.topDiscipline, 'Physics');
+});
+
+test('Wave 8 — Pillar 1 (SPEC-004/006/007/008/009/010/011/012/014/015/018/020): editor core suite', () => {
+  const folds = editorCoreWave8.computeFoldableHeadingRanges('# A\nline\n## B\nsub\n# C\nend');
+  assert.equal(folds[0].endLine, 3);
+  assert.equal(editorCoreWave8.reorderMarkdownBlocks('A\n\nB\n\nC', 2, 0), 'C\n\nA\n\nB');
+  const ranges = editorCoreWave8.findMultiCursorRanges('x + x = 2x', 'x');
+  assert.equal(ranges.length, 3);
+  assert.equal(editorCoreWave8.applyMultiCursorReplace('x + x', ranges.slice(0, 2), 'y'), 'y + y');
+
+  const sp = editorCoreWave8.swapSplitPanes(
+    editorCoreWave8.updateSplitPaneRatio({ enabled: true, primaryNoteId: 'n1', secondaryNoteId: 'n2', ratio: 0.9 }, 0.9)
+  );
+  assert.equal(sp.ratio, 0.75);
+  assert.equal(sp.primaryNoteId, 'n2');
+
+  const prev = editorCoreWave8.extractWikilinkPreview('Quantum', [{ id: '1', title: 'Quantum', folder: 'Physics', updatedAt: 'Now', content: '# Quantum\nWave mechanics.\n$$H\\psi=E\\psi$$' }]);
+  assert.equal(prev?.equations.length, 1);
+  assert.equal(editorCoreWave8.applyVimNormalCommand(['a', 'b', 'c'], 1, 'dd').yanked, 'b');
+
+  const mat = editorCoreWave8.parseLatexMatrix('\\begin{bmatrix} 1 & 2 \\\\ 3 & 4 \\end{bmatrix}');
+  assert.equal(mat?.grid[1][1], '4');
+  assert.ok(editorCoreWave8.serializeLatexMatrix(mat.grid).includes('3 & 4'));
+  assert.equal(editorCoreWave8.tokenizeCodeLine('def f(x): return 42')[0].kind, 'keyword');
+  assert.equal(editorCoreWave8.parseMermaidFlowchart('graph LR\nA[Input] --> B[Output]').edges.length, 1);
+  assert.equal(editorCoreWave8.extractAudioMarkers('See [▶ 02:15] here')[0].seconds, 135);
+  assert.equal(editorCoreWave8.computeSectionBreadcrumb('Math', 'Calc', '# Calc\n## Limits\ntext', 2).crumbs.pop(), 'Limits');
+  assert.equal(editorCoreWave8.computeTypewriterScrollTop(500, 800, 0.45), 140);
+});
+
+test('Wave 8 — Pillar 4 (SPEC-061/063/064/066/069/070/071/072/074/076/077/080): local AI copilot suite', () => {
+  assert.equal(aiCopilotWave8.mergeOverlappingTranscript('the matrix is orthogonal', 'is orthogonal and symmetric'), 'the matrix is orthogonal and symmetric');
+  assert.ok(aiCopilotWave8.cleanOcrLatexOutput('x2 ≤ ∞').includes('x^2') && aiCopilotWave8.cleanOcrLatexOutput('x2 ≤ ∞').includes('\\infty'));
+
+  const synth = aiCopilotWave8.buildGroundedSynthesisContext([{ id: '1', title: 'SVD', folder: 'Math', updatedAt: 'Now', content: 'A = U Sigma V^T' }]);
+  assert.equal(synth.citations[0].index, 1);
+  assert.equal(aiCopilotWave8.verifyClaimAgainstSources('orthogonal matrix decomposition', [{ title: 'SVD', content: 'Every matrix has an orthogonal decomposition.' }]).supported, true);
+  assert.ok(aiCopilotWave8.generateDualHostPodcastScript([{ id: '1', title: 'SVD', folder: 'Math', updatedAt: 'Now', content: 'Key insight' }]).length >= 3);
+  assert.equal(aiCopilotWave8.generateWeakSpotDrills([{ front: 'Gauss Law', back: 'div E = rho/eps0', lapses: 5 }]).length, 1);
+  assert.equal(aiCopilotWave8.applyInlineAskDiff('hello world', 'world', 'mushin').updated, 'hello mushin');
+
+  const v1 = aiCopilotWave8.embedText128('quantum mechanics hamiltonian wavefunction');
+  const v2 = aiCopilotWave8.embedText128('quantum mechanics hamiltonian');
+  assert.ok(aiCopilotWave8.cosineSimilarity128(v1, v2) > 0.7);
+  assert.ok(aiCopilotWave8.auditProofForGaps('By induction, assume P(k) implies P(k+1).').length >= 1);
+  assert.equal(aiCopilotWave8.routeAiTaskModel({ kind: 'tag', promptChars: 80 }).tier, 'local-fast');
+  assert.equal(aiCopilotWave8.summarizeAiTelemetry([{ ttftMs: 120, totalMs: 500, tokens: 50, cached: true }]).cacheHitRate, 1);
+  assert.equal(aiCopilotWave8.parseVoiceCommandIntent('insert bode plot').target, 'bode');
+});
+
+test('Wave 8 — Pillar 5 (SPEC-081/082/084/085/086/089/093/094/099/100): research & graph suite', () => {
+  const card = researchGraphWave8.formatPdfQuoteCard('attention.pdf', 4, 'Scaled dot-product');
+  assert.deepEqual(researchGraphWave8.parsePdfDeepLink(card), { pdfName: 'attention.pdf', page: 4 });
+  assert.equal(researchGraphWave8.getMasteryNodeColor(0.92), '#10b981');
+  assert.equal(researchGraphWave8.filterGraphByTimestamp([{ createdAtMs: 10 }, { createdAtMs: 50 }], 25).length, 1);
+  assert.equal(researchGraphWave8.extractEgoGraph('a', [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }], 1).nodeIds.length, 2);
+
+  const bibs = researchGraphWave8.parseBibtexEntries('@article{vaswani2017,\n  title = {Attention Is All You Need},\n  author = {Vaswani},\n  year = {2017}\n}');
+  assert.equal(bibs[0].key, 'vaswani2017');
+  assert.equal(researchGraphWave8.computeCanvasBoundingBox([{ id: '1', x: 10, y: 20, w: 100, h: 50 }]).maxX, 110);
+  assert.equal(researchGraphWave8.findBridgeNotes([{ id: '1', title: 'A', folder: 'F', updatedAt: 'Now', content: '[[B]] [[C]]' }])[0].title, 'A');
+  assert.equal(researchGraphWave8.extractPaperIdentifierFromUrl('https://arxiv.org/abs/1706.03762')?.id, '1706.03762');
+  assert.ok(researchGraphWave8.exportGraphToSvg([{ id: 'a', label: 'A', x: 10, y: 10 }], []).includes('<svg'));
+  assert.equal(researchGraphWave8.switchWorkspaceContext([{ id: 'w1', name: 'CS229', openTabIds: [], activeNoteId: '1', folderFilter: 'CS' }], 'w1')?.name, 'CS229');
+});
+
+test('Wave 9 — Pillars 6, 7 & 8 (SPEC-103..160): study, CRDT/trigram/vault sync & publishing suite', () => {
+  const masks = studyWave9.toggleOcclusionMask([{ id: 'm1', xPct: 10, yPct: 10, wPct: 20, hPct: 20, label: 'Aorta', revealed: false }], 'm1');
+  assert.equal(masks[0].revealed, true);
+  assert.ok(studyWave9.gradeFeynmanExplanation('Force causes acceleration because of inertia', ['force', 'acceleration']).score >= 95);
+  assert.equal(studyWave9.buildCommuteAudioQueue([{ front: 'Q', back: 'A' }]).length, 2);
+  assert.equal(studyWave9.summarizeStudyMinutesByCourse([{ noteId: '1', course: 'PHYS', durationMin: 25, completedAt: 1 }]).PHYS, 25);
+  assert.equal(studyWave9.scoreRapidFireDrill([{ correct: true, responseMs: 1200 }, { correct: true, responseMs: 900 }]).maxStreak, 2);
+  assert.equal(studyWave9.buildAnkiDeckManifest('Deck', [{ front: 'F=ma', back: 'Newton 2' }]).cardCount, 1);
+
+  const crdt = vaultSyncWave9.mergeCrdtNoteSets(
+    [{ id: '1', content: 'old', lamportTs: 1, deviceId: 'mac' }],
+    [{ id: '1', content: 'new', lamportTs: 2, deviceId: 'ipad' }]
+  );
+  assert.equal(crdt[0].content, 'new');
+  assert.equal(vaultSyncWave9.parseGitPorcelainStatus('M  a.md\n?? b.md').untracked[0], 'b.md');
+  const tri = new vaultSyncWave9.TrigramIndex();
+  tri.addDocument('n1', 'Singular Value Decomposition \\Sigma');
+  assert.deepEqual(tri.search('\\sigma'), ['n1']);
+  assert.deepEqual(vaultSyncWave9.findOrphanedAssets(['a.png', 'b.png'], ['![img](a.png)']), ['b.png']);
+  assert.equal(vaultSyncWave9.shouldLockVault(0, 5, 6 * 60_000), true);
+  assert.equal(vaultSyncWave9.partitionExpiredTrash([{ deletedAtMs: 1000 }], 30, 40 * 86_400_000).expired.length, 1);
+  assert.equal(vaultSyncWave9.upsertVaultProfile([], { id: 'v1', name: 'Lab', rootPath: '/lab', lastOpenedAt: 1 }).length, 1);
+  assert.equal(vaultSyncWave9.classifySyncFile('big.wav', 50 * 1024 * 1024), 'local-only');
+  assert.deepEqual(vaultSyncWave9.diffChangedNoteIds({ a: '1', b: '2' }, { a: '1', b: '3' }).changed, ['b']);
+  assert.equal(vaultSyncWave9.summarizeVaultStorage([{ ext: '.md', bytes: 100 }, { ext: '.wav', bytes: 500 }]).totalBytes, 600);
+  assert.equal(vaultSyncWave9.isFolderReadOnly('Fall2025/Phys', ['Fall2025']), true);
+  assert.equal(vaultSyncWave9.computeArchiveChecksum('abc').length, 8);
+  assert.equal(vaultSyncWave9.parseMushinCliArgs(['search', 'SVD']).command, 'search');
+
+  assert.equal(publishWave9.buildStaticSiteManifest([{ id: '1', title: 'Intro', folder: 'F', updatedAt: 'Now', content: 'Hi' }]).pages[0].slug, 'intro');
+  assert.ok(publishWave9.wrapSvgForHighDpiExport('<circle/>', 3840, 2160).includes('3840'));
+  assert.equal(publishWave9.isSupportedLabKind('ode'), true);
+  assert.ok(publishWave9.compileBookMarkdown('Thesis', [{ id: '1', title: 'Ch1', folder: 'F', updatedAt: 'Now', content: 'Body' }]).includes('Table of Contents'));
+  assert.ok(publishWave9.buildOmmlEquationXml('E=mc^2').includes('m:oMathPara'));
+  assert.equal(publishWave9.mapNoteToOverleafPath('Linear Algebra', 'SVD Proof'), 'sections/linear_algebra/svd_proof.tex');
+  assert.ok(publishWave9.renderPrintPageBreaks('/pagebreak').includes('mushin-pagebreak'));
+  assert.ok(publishWave9.buildSyncedAudioPlayerHtml('Lec 1', [{ time: '00:10', text: 'Hello' }]).includes('00:10'));
+  assert.equal(publishWave9.buildDocsSidebarConfig([{ id: '1', title: 'API Guide', folder: 'Docs', updatedAt: 'Now', content: '' }])[0].link, '/docs/api-guide');
+  assert.equal(publishWave9.planBatchCourseExport('PHYS301').length, 4);
+  assert.ok(publishWave9.buildLocalHandoffUrl('192.168.1.5', 4040, 'tok').includes('token=tok'));
+});
+
+test('Wave 10 — Pillars 9 & 10 (SPEC-161..200): security SDK, fuzzing, Apple HIG & growth suite (200/200!)', () => {
+  assert.equal(securitySdkWave10.validatePluginManifest({ id: 'p1', version: '1.0.0', capabilities: ['read:notes'] }).valid, true);
+  assert.equal(securitySdkWave10.validatePluginManifest({ id: 'p2', version: '1.0.0', capabilities: ['fs:raw'] }).valid, false);
+  assert.equal(securitySdkWave10.validateCustomLabBundle({ command: '/orbit', title: 'Orbit', entry: 'lab.js' }), true);
+  assert.equal(securitySdkWave10.computeVisibleBlockRange([100, 100, 100, 100, 100], 250, 150, 0).startIdx, 2);
+  assert.equal(securitySdkWave10.isNewerSemver('0.1.0', '0.2.0'), true);
+  assert.equal(securitySdkWave10.auditPythonCellCode('import numpy as np\nx = np.sin(1)').safe, true);
+  assert.equal(securitySdkWave10.auditPythonCellCode('import os\nos.system("rm")').safe, false);
+  assert.equal(securitySdkWave10.E2E_SMOKE_SCENARIOS.length, 5);
+  assert.equal(securitySdkWave10.evaluatePerfBudget({ bootMs: 500, parseP95Ms: 1, bundleGzipKb: 100 }, { bootMs: 520, parseP95Ms: 1, bundleGzipKb: 105 }).passed, true);
+
+  const ring = new securitySdkWave10.PcmRingBuffer(8);
+  ring.push(new Float32Array([1, 2, 3, 4, 5]));
+  assert.equal(ring.readLatest(3)[2], 5);
+  assert.equal(securitySdkWave10.runParserFuzzSuite((s) => mathParser.detectMathAtCursor(s, s.length)).crashes, 0);
+  assert.equal(securitySdkWave10.authorizeMcpRequest('Bearer secret123', 'secret123'), true);
+  assert.equal(securitySdkWave10.expandSlashMacro('/pf', [{ command: '/pf', template: '**Proof.**' }]), '**Proof.**');
+  assert.equal(securitySdkWave10.buildResourceDiagnostics({ openNotes: 5, cachedGraphs: 1, activeAudioContexts: 1 }).healthy, true);
+  assert.equal(securitySdkWave10.buildReleaseArtifactsManifest('0.2.0').targets.length, 4);
+  assert.equal(securitySdkWave10.verifyModelChecksum('ABCD', 'abcd'), true);
+  assert.ok(!securitySdkWave10.redactCrashLogPii('Error at /Users/andrew/secret sk-1234567890abcdef a@b.com').includes('andrew'));
+  assert.equal(securitySdkWave10.transitionJobStatus({ id: 'j1', label: 'Whisper', status: 'failed', retries: 0 }, 'running').retries, 1);
+
+  const spot = appleGrowthWave10.extractSpotlightMetadata({ id: '1', title: 'QM', folder: 'Physics', updatedAt: 'Now', content: 'Intro\n$$H\\psi=E\\psi$$' });
+  assert.equal(spot.equationCount, 1);
+  assert.ok(appleGrowthWave10.formatQuickCaptureEntry('Idea', '2026-12-09T14:22:00Z').includes('14:22'));
+  const simp = appleGrowthWave10.simplifySketchStroke([{ x: 0, y: 0 }, { x: 5, y: 0.1 }, { x: 10, y: 0 }], 1.0);
+  assert.equal(simp.length, 2);
+  assert.ok(appleGrowthWave10.sketchPointsToSvgPath(simp).startsWith('M0.0,0.0'));
+  assert.ok(appleGrowthWave10.latexToAccessibleSpeech('\\frac{a}{b}').includes('divided by'));
+  assert.ok(appleGrowthWave10.createStudyRoomCode(42).startsWith('MSH-'));
+  assert.equal(appleGrowthWave10.packReadOnlySharePayload({ id: '1', title: 'T', folder: 'F', updatedAt: 'Now', content: 'C' }).readOnly, true);
+  assert.ok(appleGrowthWave10.buildOnboardingPlaygroundNote().includes('60-Second'));
+  assert.equal(appleGrowthWave10.harmonizeAccentForeground('#ffffff'), '#000000');
+  assert.equal(appleGrowthWave10.isVaultVersionCompatible(2), true);
+  assert.ok(appleGrowthWave10.formatRaycastSearchItems([{ id: '1', title: 'SVD', folder: 'Math', updatedAt: 'Now', content: '' }])[0].deeplink.includes('mushin://open'));
+  assert.equal(appleGrowthWave10.COURSE_PACK_CATALOG.length, 4);
+  assert.equal(appleGrowthWave10.alignDualLanguageParagraphs('A\n\nB', 'X\n\nY').length, 2);
+  assert.equal(appleGrowthWave10.HAPTIC_PATTERNS.snap.durationMs, 8);
+  assert.ok(appleGrowthWave10.applyBionicReading('Quantum $x^2$').includes('**Quan**tum $x^2$'));
+  assert.ok(appleGrowthWave10.packClassroomCourse('PHYS 101', []).includes('mushin-course/v1'));
+  assert.ok(appleGrowthWave10.clipHtmlToMarkdown('<h1>Title</h1><p><strong>Bold</strong></p>').includes('# Title'));
+  assert.equal(appleGrowthWave10.clampPipWindowBounds({ x: -100, y: 0, width: 200, height: 100 }, { width: 1440, height: 900 }).width, 320);
+  assert.equal(appleGrowthWave10.validateSyncRelayConfig({ url: 'http://bad', requireTls: true, maxPayloadMb: 50 }).valid, false);
 });
