@@ -33,6 +33,7 @@ import { buildLatexDocument } from './lib/exportLatex';
 import { searchVaultNotes, type VaultSearchHit } from './lib/vaultGraph';
 import { useStudioStore } from './lib/studioStore';
 import { STUDIO_FOCUS_PRESETS } from './lib/studioPrompt';
+import { STEM_NOTE_TEMPLATES } from './lib/noteTemplates';
 import { useWorkspaceStore, type WorkspaceMode } from './store/useWorkspaceStore';
 import { MushinLogo } from './components/MushinLogo';
 import { EditorView } from './components/EditorView';
@@ -500,6 +501,17 @@ export const App: React.FC = () => {
         group: 'AI',
         run: () => setCodexModalOpen(true),
       },
+      ...STEM_NOTE_TEMPLATES.map((tpl) => ({
+        id: `tpl-${tpl.id}`,
+        kind: 'command' as const,
+        label: `Template → ${tpl.name}`,
+        group: 'Template',
+        snippet: tpl.description,
+        run: () => {
+          createNewNote(tpl.name, tpl.folder, tpl.content);
+          showToast(`Created "${tpl.name}" in ${tpl.folder}`);
+        },
+      })),
       ...THEMES.map((t) => ({
         id: `theme-${t.id}`,
         kind: 'command' as const,
@@ -1219,6 +1231,27 @@ export const App: React.FC = () => {
                           >
                             <Sparkles className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                             <span>Practice Quiz</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              const prompt = studioPrompt.trim() || undefined;
+                              setStudioPrompt('');
+                              void startBackgroundReport(
+                                studioTargets.notes,
+                                'podcast',
+                                codexModel,
+                                codexEffort,
+                                prompt,
+                                studioTargets.label
+                              );
+                            }}
+                            className="col-span-2 btn-quiet px-2.5 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--surface-elevated)] text-left flex items-center justify-between gap-1.5 text-[var(--fg)]"
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <Mic className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                              <span>Audio Overview (2-Host Study Podcast)</span>
+                            </span>
+                            <span className="mono text-[10px] text-[var(--meta)]">Listen offline</span>
                           </button>
                         </div>
                       </div>

@@ -47,6 +47,7 @@ import {
   DiagramArtifact,
   FourierArtifact,
   FunctionPlotArtifact,
+  ProbabilityArtifact,
   ProjectileArtifact,
   SvdArtifact,
 } from './Artifacts';
@@ -132,8 +133,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -144,7 +145,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'plot'
             | 'diagram'
             | 'compute'
-            | 'fourier',
+            | 'fourier'
+            | 'prob',
         },
       });
       i++;
@@ -370,7 +372,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob'].includes(rawKind)
           ? rawKind
           : 'projectile';
         out.push(`:::artifact ${kind}`);
@@ -524,6 +526,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <Waves className="w-4 h-4" />,
   },
   {
+    id: 'prob',
+    command: '/prob',
+    title: 'Probability Distribution',
+    description: 'Interactive Normal, Exponential & Binomial P(a ≤ X ≤ b)',
+    keywords: ['prob', 'probability', 'stats', 'normal', 'gaussian', 'binomial', 'artifact'],
+    icon: <BarChart3 className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -668,6 +678,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <ComputeCellArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'fourier' ? (
         <FourierArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'prob' ? (
+        <ProbabilityArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1462,6 +1474,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'fourier' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'prob': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'prob' } },
             { type: 'paragraph' },
           ])
           .run();

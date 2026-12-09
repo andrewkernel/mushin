@@ -12,6 +12,8 @@ import {
   Save,
   SlidersHorizontal,
   Sparkles,
+  Square,
+  Volume2,
   X,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
@@ -157,6 +159,7 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [snapshots, setSnapshots] = useState<NoteSnapshot[]>([]);
   const [splitNoteId, setSplitNoteId] = useState<string | null>(null);
+  const [speaking, setSpeaking] = useState(false);
   const [attachment, setAttachment] = useState<{
     name: string;
     kind: 'pdf' | 'image';
@@ -185,10 +188,19 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   const activeId = note?.id;
   const activeContent = note?.content;
 
-  // Refresh version history when active note changes & auto-snapshot quietly after edits
+  // Refresh version history when active note changes & stop speech synthesis on note switch/unmount
   useEffect(() => {
     if (!activeId) return;
     setSnapshots(listSnapshots(activeId));
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+    }
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
   }, [activeId]);
 
   useEffect(() => {
@@ -489,6 +501,48 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
               <span>{note.audioTimestamp}</span>
             </button>
           )}
+          <button
+            onClick={() => {
+              if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+                showToast('Text-to-speech is unavailable in this environment');
+                return;
+              }
+              if (speaking) {
+                window.speechSynthesis.cancel();
+                setSpeaking(false);
+                return;
+              }
+              const spoken = note.content
+                .replace(/```[\s\S]*?```/g, ' code block. ')
+                .replace(/\$\$[\s\S]*?\$\$/g, ' equation. ')
+                .replace(/:::artifact\s+\w+/g, '')
+                .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+                .replace(/[#*_`>[\]()]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+              if (!spoken) return;
+              window.speechSynthesis.cancel();
+              const utter = new SpeechSynthesisUtterance(spoken.slice(0, 8000));
+              utter.rate = 1.05;
+              utter.onend = () => setSpeaking(false);
+              utter.onerror = () => setSpeaking(false);
+              setSpeaking(true);
+              window.speechSynthesis.speak(utter);
+            }}
+            title="Listen to this note or Study Podcast offline"
+            className={`btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
+              speaking
+                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
+          >
+            {speaking ? (
+              <Square className="w-3 h-3 fill-current text-[var(--accent)]" />
+            ) : (
+              <Volume2 className="w-3.5 h-3.5" />
+            )}
+            <span>{speaking ? 'Stop' : 'Listen'}</span>
+          </button>
           <button
             onClick={() => setMode('graph')}
             className="btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[12px] text-[var(--muted)] hover:text-[var(--fg)] shrink-0"

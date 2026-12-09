@@ -1,4 +1,4 @@
-export type StudioReportKind = 'report' | 'study-guide' | 'briefing';
+export type StudioReportKind = 'report' | 'study-guide' | 'briefing' | 'podcast';
 
 export interface StudioReportConfig {
   label: string;
@@ -20,6 +20,11 @@ export const REPORT_PROMPTS: Record<StudioReportKind, StudioReportConfig> = {
     label: 'Executive Briefing',
     instruction:
       'Create a crisp 1-page Executive Briefing synthesizing this note: Core Thesis, 5 Key Takeaways (bulleted), Critical Formula(s), and Practical Applications. Return clean Markdown.',
+  },
+  podcast: {
+    label: 'Audio Overview Script',
+    instruction:
+      'Write an engaging 3-minute 2-host conversational STEM Audio Overview podcast script (**Alex** and **Sam**) reviewing these notes for a student walking to class. Break down the intuition, verbalize the key formulas clearly, highlight one tricky exam pitfall, and end with a 1-sentence memorable takeaway. Return clean Markdown.',
   },
 };
 

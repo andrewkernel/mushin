@@ -875,3 +875,292 @@ export const FourierArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
     </div>
   );
 };
+
+
+type ProbDistKind = 'normal' | 'exponential' | 'binomial';
+
+function erfApprox(x: number): number {
+  // Abramowitz & Stegun 7.1.26 (max error 1.5e-7)
+  const sign = x < 0 ? -1 : 1;
+  const ax = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * ax);
+  const y =
+    1 -
+    (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+      t) *
+      Math.exp(-ax * ax);
+  return sign * y;
+}
+
+function normalCdf(x: number, mu: number, sigma: number): number {
+  return 0.5 * (1 + erfApprox((x - mu) / (sigma * Math.SQRT2)));
+}
+
+function logFactorial(n: number): number {
+  let s = 0;
+  for (let i = 2; i <= n; i++) s += Math.log(i);
+  return s;
+}
+
+function binomialPmf(k: number, n: number, p: number): number {
+  if (k < 0 || k > n) return 0;
+  if (p <= 0) return k === 0 ? 1 : 0;
+  if (p >= 1) return k === n ? 1 : 0;
+  const logP = logFactorial(n) - logFactorial(k) - logFactorial(n - k) + k * Math.log(p) + (n - k) * Math.log(1 - p);
+  return Math.exp(logP);
+}
+
+export const ProbabilityArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [dist, setDist] = useState<ProbDistKind>('normal');
+  const [mu, setMu] = useState(0);
+  const [sigma, setSigma] = useState(1.2);
+  const [lambda, setLambda] = useState(1.0);
+  const [binN, setBinN] = useState(14);
+  const [binP, setBinP] = useState(0.5);
+  const [boundA, setBoundA] = useState(-1);
+  const [boundB, setBoundB] = useState(1.5);
+
+  const computed = useMemo(() => {
+    const w = 520;
+    const padX = 28;
+    const baseY = 152;
+    const plotH = 122;
+
+    if (dist === 'binomial') {
+      const lo = Math.max(0, Math.min(binN, Math.round(boundA)));
+      const hi = Math.max(lo, Math.min(binN, Math.round(boundB)));
+      const probs = Array.from({ length: binN + 1 }, (_, k) => binomialPmf(k, binN, binP));
+      const maxP = Math.max(0.05, ...probs);
+      const barW = Math.max(6, (w - padX * 2) / (binN + 1) - 4);
+      const bars = probs.map((pr, k) => {
+        const x = padX + (k / Math.max(1, binN + 1)) * (w - padX * 2) + 2;
+        const bh = (pr / maxP) * plotH;
+        return { k, x, y: baseY - bh, w: barW, h: bh, inRange: k >= lo && k <= hi };
+      });
+      const intervalProb = probs.slice(lo, hi + 1).reduce((a, b) => a + b, 0);
+      const mean = binN * binP;
+      const variance = binN * binP * (1 - binP);
+      return {
+        bars,
+        curvePath: '',
+        shadePath: '',
+        intervalProb,
+        mean,
+        std: Math.sqrt(variance),
+        rangeLabel: `P(${lo} ≤ X ≤ ${hi})`,
+      };
+    }
+
+    const xMin = dist === 'normal' ? -6 : 0;
+    const xMax = dist === 'normal' ? 6 : 8;
+    const a = Math.max(xMin, Math.min(xMax, Math.min(boundA, boundB)));
+    const b = Math.max(a, Math.min(xMax, Math.max(boundA, boundB)));
+    const pdf = (x: number) => {
+      if (dist === 'normal') {
+        const z = (x - mu) / sigma;
+        return Math.exp(-0.5 * z * z) / (sigma * Math.sqrt(2 * Math.PI));
+      }
+      return x < 0 ? 0 : lambda * Math.exp(-lambda * x);
+    };
+
+    const steps = 140;
+    let maxY = 0.05;
+    const samples: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i <= steps; i++) {
+      const x = xMin + (i / steps) * (xMax - xMin);
+      const y = pdf(x);
+      if (y > maxY) maxY = y;
+      samples.push({ x, y });
+    }
+
+    const toSvgX = (x: number) => padX + ((x - xMin) / (xMax - xMin)) * (w - padX * 2);
+    const toSvgY = (y: number) => baseY - (y / (maxY * 1.08)) * plotH;
+
+    const curvePath = `M ${samples.map((p) => `${toSvgX(p.x).toFixed(1)},${toSvgY(p.y).toFixed(1)}`).join(' L ')}`;
+    const shaded = samples.filter((p) => p.x >= a && p.x <= b);
+    const shadePath =
+      shaded.length > 1
+        ? `M ${toSvgX(shaded[0].x).toFixed(1)},${baseY} L ${shaded
+            .map((p) => `${toSvgX(p.x).toFixed(1)},${toSvgY(p.y).toFixed(1)}`)
+            .join(' L ')} L ${toSvgX(shaded[shaded.length - 1].x).toFixed(1)},${baseY} Z`
+        : '';
+
+    const intervalProb =
+      dist === 'normal'
+        ? Math.max(0, normalCdf(b, mu, sigma) - normalCdf(a, mu, sigma))
+        : Math.max(0, Math.exp(-lambda * a) - Math.exp(-lambda * b));
+
+    return {
+      bars: [],
+      curvePath,
+      shadePath,
+      intervalProb,
+      mean: dist === 'normal' ? mu : 1 / lambda,
+      std: dist === 'normal' ? sigma : 1 / lambda,
+      rangeLabel: `P(${a.toFixed(1)} ≤ X ≤ ${b.toFixed(1)})`,
+    };
+  }, [dist, mu, sigma, lambda, binN, binP, boundA, boundB]);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">Probability Distribution Explorer</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {(['normal', 'exponential', 'binomial'] as ProbDistKind[]).map((k) => (
+            <button
+              key={k}
+              onClick={() => {
+                setDist(k);
+                if (k === 'binomial') {
+                  setBoundA(4);
+                  setBoundB(10);
+                } else if (k === 'exponential') {
+                  setBoundA(0);
+                  setBoundB(2);
+                } else {
+                  setBoundA(-1);
+                  setBoundB(1.5);
+                }
+              }}
+              className={`btn-quiet px-2 py-0.5 rounded text-[11px] border capitalize ${
+                dist === k
+                  ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                  : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]'
+              }`}
+            >
+              {k}
+            </button>
+          ))}
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-3 space-y-3">
+        <svg viewBox="0 0 520 176" className="w-full h-[176px] rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1="28" y1="152" x2="492" y2="152" stroke="var(--border)" />
+          {dist === 'binomial' ? (
+            computed.bars.map((bar) => (
+              <rect
+                key={bar.k}
+                x={bar.x}
+                y={bar.y}
+                width={bar.w}
+                height={Math.max(1, bar.h)}
+                rx="2"
+                fill={bar.inRange ? 'var(--accent)' : 'var(--border)'}
+                fillOpacity={bar.inRange ? 0.88 : 0.65}
+              />
+            ))
+          ) : (
+            <>
+              {computed.shadePath && (
+                <path d={computed.shadePath} fill="var(--accent)" fillOpacity="0.24" />
+              )}
+              <path d={computed.curvePath} fill="none" stroke="var(--accent)" strokeWidth="2.2" />
+            </>
+          )}
+        </svg>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11.5px]">
+          {dist === 'normal' && (
+            <>
+              <label className="space-y-1">
+                <div className="flex justify-between text-[var(--muted)]">
+                  <span>Mean μ</span>
+                  <span className="mono text-[var(--fg)]">{mu.toFixed(1)}</span>
+                </div>
+                <input type="range" min={-3} max={3} step={0.1} value={mu} onChange={(e) => setMu(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+              </label>
+              <label className="space-y-1">
+                <div className="flex justify-between text-[var(--muted)]">
+                  <span>Std σ</span>
+                  <span className="mono text-[var(--fg)]">{sigma.toFixed(1)}</span>
+                </div>
+                <input type="range" min={0.4} max={2.5} step={0.1} value={sigma} onChange={(e) => setSigma(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+              </label>
+            </>
+          )}
+          {dist === 'exponential' && (
+            <label className="space-y-1 sm:col-span-2">
+              <div className="flex justify-between text-[var(--muted)]">
+                <span>Rate λ</span>
+                <span className="mono text-[var(--fg)]">{lambda.toFixed(2)}</span>
+              </div>
+              <input type="range" min={0.2} max={3} step={0.1} value={lambda} onChange={(e) => setLambda(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+            </label>
+          )}
+          {dist === 'binomial' && (
+            <>
+              <label className="space-y-1">
+                <div className="flex justify-between text-[var(--muted)]">
+                  <span>Trials n</span>
+                  <span className="mono text-[var(--fg)]">{binN}</span>
+                </div>
+                <input type="range" min={4} max={24} step={1} value={binN} onChange={(e) => setBinN(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+              </label>
+              <label className="space-y-1">
+                <div className="flex justify-between text-[var(--muted)]">
+                  <span>Prob p</span>
+                  <span className="mono text-[var(--fg)]">{binP.toFixed(2)}</span>
+                </div>
+                <input type="range" min={0.05} max={0.95} step={0.05} value={binP} onChange={(e) => setBinP(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+              </label>
+            </>
+          )}
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Lower a</span>
+              <span className="mono text-[var(--fg)]">{boundA.toFixed(1)}</span>
+            </div>
+            <input
+              type="range"
+              min={dist === 'normal' ? -5 : 0}
+              max={dist === 'binomial' ? binN : 6}
+              step={dist === 'binomial' ? 1 : 0.2}
+              value={boundA}
+              onChange={(e) => setBoundA(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Upper b</span>
+              <span className="mono text-[var(--fg)]">{boundB.toFixed(1)}</span>
+            </div>
+            <input
+              type="range"
+              min={dist === 'normal' ? -5 : 0}
+              max={dist === 'binomial' ? binN : 6}
+              step={dist === 'binomial' ? 1 : 0.2}
+              value={boundB}
+              onChange={(e) => setBoundB(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-soft)] mono text-[11px]">
+          <span className="text-[var(--accent)] fw-510">
+            {computed.rangeLabel} = {(computed.intervalProb * 100).toFixed(2)}%
+          </span>
+          <span className="text-[var(--muted)]">
+            E[X] = {computed.mean.toFixed(2)} · σ = {computed.std.toFixed(2)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
