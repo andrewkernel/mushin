@@ -26,6 +26,9 @@ import {
 } from '../lib/graphAlgoMath';
 import { solveLinearSystem } from '../lib/linearSystemMath';
 import { solveAlgebraicEquation, symbolicDifferentiate } from '../lib/symbolicMath';
+import { checkDimensionalConsistency } from '../lib/dimensionalAnalysis';
+import { generateTruthTable } from '../lib/truthTableMath';
+import { computeDescriptiveStats, parseNumericDataset } from '../lib/statsMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -2675,6 +2678,234 @@ export const SolverArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
               )}
             </div>
           </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const UnitsArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [eq, setEq] = useState('E = m * c^2');
+  const res = useMemo(() => checkDimensionalConsistency(eq), [eq]);
+
+  return (
+    <div className="my-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden select-none">
+      <div className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--rail)] flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-[11px] uppercase tracking-[0.07em] fw-510 text-[var(--fg)]">
+          SI Dimensional Analysis Checker
+        </span>
+        <div className="flex items-center gap-1 flex-wrap">
+          {['E = m * c^2', 'v = sqrt(2 * g * h)', 'P = F / A', 'F = m * v^2 / r'].map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setEq(preset)}
+              className="px-2 py-0.5 rounded-[5px] bg-[var(--surface)] border border-[var(--border-soft)] mono text-[10px] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+            >
+              {preset}
+            </button>
+          ))}
+          {onExport && (
+            <button type="button" onClick={onExport} className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 ml-1 cursor-pointer">
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="p-4 space-y-3 text-[12px]">
+        <input
+          type="text"
+          value={eq}
+          onChange={(e) => setEq(e.target.value)}
+          placeholder="e.g. E = m * c^2 or v = sqrt(2 * g * h)"
+          className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[12px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+        />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="p-2.5 rounded-[7px] border border-[var(--border-soft)] bg-[var(--bg)]">
+            <div className="text-[10px] uppercase text-[var(--meta)]">LHS ({res.lhs || '—'})</div>
+            <div className="mono text-[12.5px] text-[var(--fg)] mt-0.5">{res.lhsDim}</div>
+          </div>
+          <div className="p-2.5 rounded-[7px] border border-[var(--border-soft)] bg-[var(--bg)]">
+            <div className="text-[10px] uppercase text-[var(--meta)]">RHS ({res.rhs || '—'})</div>
+            <div className="mono text-[12.5px] text-[var(--fg)] mt-0.5">{res.rhsDim}</div>
+          </div>
+          <div className="p-2.5 rounded-[7px] border border-[var(--border-soft)] bg-[var(--bg)]">
+            <div className="text-[10px] uppercase text-[var(--meta)]">Verdict</div>
+            <div className={`mono text-[12.5px] fw-510 mt-0.5 ${res.error ? 'text-amber-400' : res.consistent ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {res.error ? 'Syntax / Symbol' : res.consistent ? '✓ Consistent' : '✗ Mismatch'}
+            </div>
+          </div>
+        </div>
+        {res.error && <div className="mono text-[11px] text-amber-400">{res.error}</div>}
+      </div>
+    </div>
+  );
+};
+
+export const TruthTableArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [expr, setExpr] = useState('(A -> B) <-> (!A || B)');
+  const res = useMemo(() => generateTruthTable(expr), [expr]);
+
+  return (
+    <div className="my-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden select-none">
+      <div className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--rail)] flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-[11px] uppercase tracking-[0.07em] fw-510 text-[var(--fg)]">
+          Boolean Logic &amp; Truth Table Lab
+        </span>
+        <div className="flex items-center gap-1 flex-wrap">
+          {['(A -> B) <-> (!A || B)', '(A && B) || !C', 'A ^ B', 'A && !A'].map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setExpr(p)}
+              className="px-2 py-0.5 rounded-[5px] bg-[var(--surface)] border border-[var(--border-soft)] mono text-[10px] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+            >
+              {p}
+            </button>
+          ))}
+          {onExport && (
+            <button type="button" onClick={onExport} className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 ml-1 cursor-pointer">
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="p-4 space-y-3 text-[12px]">
+        <input
+          type="text"
+          value={expr}
+          onChange={(e) => setExpr(e.target.value)}
+          placeholder="Operators: !, &&, ||, ^, ->, <-> (up to 5 vars)"
+          className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[12px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+        />
+
+        {res.error ? (
+          <div className="mono text-[11px] text-amber-400">{res.error}</div>
+        ) : (
+          <>
+            <div className="max-h-52 overflow-y-auto rounded-[8px] border border-[var(--border-soft)] bg-[var(--bg)]">
+              <table className="w-full border-collapse mono text-[11.5px]">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--rail)] text-[var(--muted)]">
+                    {res.variables.map((v) => (
+                      <th key={v} className="py-1.5 px-2.5 text-center">{v}</th>
+                    ))}
+                    <th className="py-1.5 px-2.5 text-center text-[var(--accent)]">Result</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-soft)]">
+                  {res.rows.map((row, idx) => (
+                    <tr key={idx}>
+                      {row.inputs.map((b, bi) => (
+                        <td key={bi} className="py-1 px-2.5 text-center text-[var(--fg-2)]">
+                          {b ? 'T' : 'F'}
+                        </td>
+                      ))}
+                      <td className={`py-1 px-2.5 text-center fw-510 ${row.output ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {row.output ? 'T' : 'F'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mono text-[11px] text-[var(--muted)] flex flex-wrap justify-between gap-2 pt-1 border-t border-[var(--border-soft)]">
+              <span>Type: <strong className="text-[var(--fg)]">{res.classification}</strong></span>
+              <span className="truncate max-w-[360px]">DNF: <strong className="text-[var(--fg)]">{res.dnf}</strong></span>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const StatsArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [rawData, setRawData] = useState('9.78, 9.81, 9.85, 9.76, 9.83, 9.80, 9.84, 9.79, 9.82, 9.77');
+  const [nullMean, setNullMean] = useState(9.81);
+
+  const values = useMemo(() => parseNumericDataset(rawData), [rawData]);
+  const stats = useMemo(() => computeDescriptiveStats(values, nullMean), [values, nullMean]);
+  const maxBin = Math.max(1, ...(stats?.bins.map((b) => b.count) ?? [1]));
+
+  return (
+    <div className="my-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden select-none">
+      <div className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--rail)] flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-[11px] uppercase tracking-[0.07em] fw-510 text-[var(--fg)]">
+          Lab Statistics &amp; t-Test Analyzer
+        </span>
+        {onExport && (
+          <button type="button" onClick={onExport} className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer">
+            <Download className="w-3 h-3" /> Export
+          </button>
+        )}
+      </div>
+
+      <div className="p-4 space-y-3 text-[12px]">
+        <div className="flex items-center gap-2 flex-wrap">
+          <input
+            type="text"
+            value={rawData}
+            onChange={(e) => setRawData(e.target.value)}
+            placeholder="Paste lab measurements separated by commas or spaces…"
+            className="flex-1 min-w-[200px] h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[11.5px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+          />
+          <label className="flex items-center gap-1.5 text-[11px] text-[var(--muted)]">
+            <span>H₀ μ₀ =</span>
+            <input
+              type="number"
+              step="any"
+              value={nullMean}
+              onChange={(e) => setNullMean(Number(e.target.value) || 0)}
+              className="w-16 h-8 px-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[11.5px] text-[var(--fg)] outline-none"
+            />
+          </label>
+        </div>
+
+        {stats ? (
+          <>
+            <svg viewBox="0 0 460 110" className="w-full h-[104px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)]">
+              {stats.bins.map((b, i) => {
+                const bw = 54;
+                const x = 36 + i * 66;
+                const h = (b.count / maxBin) * 68;
+                const y = 84 - h;
+                return (
+                  <g key={i}>
+                    <rect x={x} y={y} width={bw} height={Math.max(2, h)} rx="4" fill="var(--accent)" fillOpacity="0.72" />
+                    <text x={x + bw / 2} y="99" textAnchor="middle" fontSize="9.5" fill="var(--muted)" className="mono">
+                      {b.label}
+                    </text>
+                    <text x={x + bw / 2} y={Math.max(12, y - 4)} textAnchor="middle" fontSize="9.5" fill="var(--fg)" className="mono">
+                      {b.count}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mono text-[11px]">
+              <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+                <div className="text-[9.5px] text-[var(--meta)]">MEAN ± 95% CI</div>
+                <div className="text-[var(--fg)] fw-510">{stats.mean.toFixed(4)} ± {stats.ci95Half.toFixed(4)}</div>
+              </div>
+              <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+                <div className="text-[9.5px] text-[var(--meta)]">SAMPLE STD (s)</div>
+                <div className="text-[var(--fg)] fw-510">{stats.stdSample.toFixed(4)}</div>
+              </div>
+              <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+                <div className="text-[9.5px] text-[var(--meta)]">MEDIAN / IQR</div>
+                <div className="text-[var(--fg)] fw-510">{stats.median.toFixed(3)} / {stats.iqr.toFixed(3)}</div>
+              </div>
+              <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+                <div className="text-[9.5px] text-[var(--meta)]">t-STAT (n={stats.count})</div>
+                <div className="text-[var(--accent)] fw-510">{stats.tStat !== null ? stats.tStat.toFixed(3) : '—'}</div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="text-[11.5px] text-[var(--muted)]">Enter at least one numeric measurement.</div>
         )}
       </div>
     </div>

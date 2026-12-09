@@ -56,6 +56,10 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState('');
   const [quickIdx, setQuickIdx] = useState(0);
+  const [vaultReplaceOpen, setVaultReplaceOpen] = useState(false);
+  const [vaultFind, setVaultFind] = useState('');
+  const [vaultReplace, setVaultReplace] = useState('');
+  const [vaultCase, setVaultCase] = useState(false);
   const [captureText, setCaptureText] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
   const quickInputRef = useRef<HTMLInputElement | null>(null);
@@ -70,7 +74,13 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         setCommandPaletteOpen(false);
+        setVaultReplaceOpen(false);
         setQuickOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        setCommandPaletteOpen(false);
+        setQuickOpen(false);
+        setVaultReplaceOpen((v) => !v);
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         setQuickCaptureOpen(!quickCaptureOpen);
@@ -86,6 +96,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
       } else if (e.key === 'Escape') {
         setCommandPaletteOpen(false);
         setQuickOpen(false);
+        setVaultReplaceOpen(false);
         setCodexModalOpen(false);
         setShortcutsModalOpen(false);
         setQuickCaptureOpen(false);
@@ -126,6 +137,20 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
       setTimeout(() => quickInputRef.current?.focus(), 20);
     }
   }, [quickOpen]);
+
+  const vaultReplaceHits = useMemo(() => {
+    if (!vaultFind) return [];
+    const escaped = vaultFind.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rx = new RegExp(escaped, vaultCase ? 'g' : 'gi');
+    const hits: Array<{ id: string; title: string; folder: string; count: number }> = [];
+    for (const n of notes) {
+      const m = n.content.match(rx);
+      if (m && m.length > 0) {
+        hits.push({ id: n.id, title: n.title, folder: n.folder, count: m.length });
+      }
+    }
+    return hits;
+  }, [notes, vaultFind, vaultCase]);
 
   const quickNotes = useMemo(() => {
     const q = quickQuery.trim().toLowerCase();
@@ -342,6 +367,111 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
 
   return (
     <>
+      {/* ⌘⇧H Full-Vault Global Find & Replace */}
+      <AnimatePresence>
+        {vaultReplaceOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            onClick={() => setVaultReplaceOpen(false)}
+            className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4"
+            style={{ backgroundColor: 'rgba(0,0,0,0.52)', backdropFilter: 'blur(4px)' }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97, y: -6 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: -6 }}
+              transition={{ duration: 0.14 }}
+              onClick={(e) => e.stopPropagation()}
+              className="apple-glass w-full max-w-[520px] rounded-[14px] overflow-hidden shadow-2xl"
+            >
+              <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--border-soft)] text-[12px]">
+                <span className="fw-510 text-[var(--fg)]">Global Find &amp; Replace Across Vault</span>
+                <span className="kbd">⌘⇧H</span>
+              </div>
+              <div className="p-3.5 space-y-2.5 text-[12px]">
+                <div className="flex items-center gap-2">
+                  <input
+                    value={vaultFind}
+                    onChange={(e) => setVaultFind(e.target.value)}
+                    placeholder="Find across all notes…"
+                    className="flex-1 h-8 px-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setVaultCase((v) => !v)}
+                    className={`h-8 px-2.5 rounded-[7px] border mono text-[11px] cursor-pointer ${
+                      vaultCase
+                        ? 'border-[var(--accent)] text-[var(--accent)] bg-[var(--surface-elevated)]'
+                        : 'border-[var(--border)] text-[var(--muted)] bg-[var(--bg)]'
+                    }`}
+                  >
+                    Aa
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={vaultReplace}
+                    onChange={(e) => setVaultReplace(e.target.value)}
+                    placeholder="Replace with…"
+                    className="flex-1 h-8 px-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                  />
+                  <button
+                    type="button"
+                    disabled={vaultReplaceHits.length === 0}
+                    onClick={() => {
+                      const escaped = vaultFind.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                      const rx = new RegExp(escaped, vaultCase ? 'g' : 'gi');
+                      let totalReplaced = 0;
+                      for (const hit of vaultReplaceHits) {
+                        const target = notes.find((n) => n.id === hit.id);
+                        if (!target) continue;
+                        totalReplaced += hit.count;
+                        updateNoteContent(target.id, target.content.replace(rx, vaultReplace));
+                      }
+                      showToast(`Replaced ${totalReplaced} match(es) across ${vaultReplaceHits.length} note(s)`);
+                      setVaultReplaceOpen(false);
+                    }}
+                    className="btn-tactile h-8 px-3 rounded-[7px] text-[11.5px] fw-510 disabled:opacity-40 cursor-pointer shrink-0"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                  >
+                    Replace All ({vaultReplaceHits.reduce((a, h) => a + h.count, 0)})
+                  </button>
+                </div>
+
+                {vaultFind && (
+                  <div className="max-h-48 overflow-y-auto space-y-1 pt-1 border-t border-[var(--border-soft)]">
+                    {vaultReplaceHits.length === 0 ? (
+                      <div className="py-3 text-center text-[var(--muted)]">No matches across vault</div>
+                    ) : (
+                      vaultReplaceHits.map((h) => (
+                        <button
+                          key={h.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveNote(h.id);
+                            setMode('editor');
+                            setVaultReplaceOpen(false);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-[6px] hover:bg-[var(--surface-elevated)] flex items-center justify-between text-left cursor-pointer"
+                        >
+                          <span className="text-[var(--fg)] fw-510 truncate">{h.title}</span>
+                          <span className="mono text-[10.5px] text-[var(--accent)] shrink-0">
+                            {h.count} match{h.count === 1 ? '' : 'es'}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* ⌘O Instant Quick Note Switcher */}
       <AnimatePresence>
         {quickOpen && (
@@ -761,7 +891,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
                   ['Live Lecture Mode (Timer + Finish & Polish)', '⌘⇧L'],
                   ['Insert Lecture Timestamp Bookmark', '⌘J'],
                   ['Flag Review Item / Exam Hint Callout', '⌘⇧Q / ⌘⇧B'],
-                  ['Find & Replace inside Active Note', '⌘F'],
+                  ['Find & Replace inside Active Note / Entire Vault', '⌘F / ⌘⇧H'],
                   ['Toggle Codex AI & Inspector Drawer', '⌘L'],
                   ['AI Universal Math Interpreter', '⌘M'],
                   ['Accept Math / Chemistry Preview', 'Space / Tab'],

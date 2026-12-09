@@ -59,8 +59,11 @@ import {
   QuantumArtifact,
   RegressionArtifact,
   SolverArtifact,
+  StatsArtifact,
   Surface3DArtifact,
   SvdArtifact,
+  TruthTableArtifact,
+  UnitsArtifact,
   VectorFieldArtifact,
 } from './Artifacts';
 
@@ -146,7 +149,7 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
     }
 
     // 1. Embedded Interactive Artifact directive: :::artifact <kind> [optional expr]
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve)(?:\s+(.+))?$/i);
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats)(?:\s+(.+))?$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -170,7 +173,10 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'quantum'
             | 'optics'
             | 'algo'
-            | 'solve',
+            | 'solve'
+            | 'units'
+            | 'truth'
+            | 'stats',
           artifactExpr: (artifactMatch[2] ?? '').trim(),
         },
       });
@@ -284,12 +290,23 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 6. Blockquote
+    // 6. Blockquote or Obsidian-style Callout (> [!NOTE|TIP|WARNING|EXAM|THEOREM] Title)
     if (trimmed.startsWith('>')) {
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith('>')) {
         quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
         i++;
+      }
+      const calloutMatch = quoteLines[0]?.match(/^\[!(NOTE|TIP|WARNING|IMPORTANT|EXAM|THEOREM)\]\s*(.*)$/i);
+      if (calloutMatch) {
+        const kind = calloutMatch[1].toUpperCase();
+        const title = calloutMatch[2].trim() || kind.charAt(0) + kind.slice(1).toLowerCase();
+        const body = quoteLines.slice(1).join('\n').trim();
+        content.push({
+          type: 'calloutBlock',
+          attrs: { kind, title, body },
+        });
+        continue;
       }
       const inline = parseInlineMarkdown(quoteLines.join(' '));
       content.push({
@@ -443,7 +460,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats'].includes(rawKind)
           ? rawKind
           : 'projectile';
         const rawExpr = String(block.attrs?.artifactExpr ?? '').trim();
@@ -460,6 +477,14 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
         const checked = Boolean(block.attrs?.checked);
         const text = String(block.attrs?.text ?? '');
         out.push(`- [${checked ? 'x' : ' '}] ${text}`);
+        break;
+      }
+      case 'calloutBlock': {
+        const kind = String(block.attrs?.kind || 'NOTE').toUpperCase();
+        const title = String(block.attrs?.title || '').trim();
+        const body = String(block.attrs?.body || '').trim();
+        const bodyLines = body ? body.split('\n').map((l) => `> ${l}`) : [];
+        out.push([`> [!${kind}]${title ? ` ${title}` : ''}`, ...bodyLines].join('\n'));
         break;
       }
       case 'markdownTable': {
@@ -723,6 +748,30 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <Calculator className="w-4 h-4" />,
   },
   {
+    id: 'units',
+    command: '/units',
+    title: 'SI Dimensional Analysis Checker',
+    description: 'Verify physical equation consistency across SI base dimensions',
+    keywords: ['units', 'dim', 'dimensional', 'analysis', 'physics', 'si', 'artifact'],
+    icon: <SlidersHorizontal className="w-4 h-4" />,
+  },
+  {
+    id: 'truth',
+    command: '/truth',
+    title: 'Boolean Logic & Truth Table Lab',
+    description: 'Truth table, Tautology/Contradiction classifier & DNF generator',
+    keywords: ['truth', 'table', 'boolean', 'logic', 'discrete', 'dnf', 'cs', 'artifact'],
+    icon: <Table className="w-4 h-4" />,
+  },
+  {
+    id: 'stats',
+    command: '/stats',
+    title: 'Lab Statistics & t-Test Analyzer',
+    description: 'Mean, 95% CI, Std Dev, Median/IQR, t-stat & live histogram',
+    keywords: ['stats', 'statistics', 'ttest', 'histogram', 'mean', 'std', 'lab', 'artifact'],
+    icon: <BarChart3 className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -894,6 +943,12 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <GraphAlgoArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'solve' ? (
         <SolverArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'units' ? (
+        <UnitsArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'truth' ? (
+        <TruthTableArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'stats' ? (
+        <StatsArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1279,7 +1334,93 @@ function createCustomExtensions(callbacksRef: React.MutableRefObject<EditorCallb
     },
   });
 
-  return [InlineMath, BlockMath, ArtifactBlock, InlineImage, MarkdownTable, TaskBlock];
+  const CalloutBlockNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, deleteNode }) => {
+    const kind = String(node.attrs.kind || 'NOTE').toUpperCase();
+    const title = String(node.attrs.title || '');
+    const body = String(node.attrs.body || '');
+
+    const tone =
+      kind === 'WARNING'
+        ? { border: 'rgba(245, 158, 11, 0.35)', bg: 'rgba(245, 158, 11, 0.08)', badge: '#f59e0b' }
+        : kind === 'EXAM' || kind === 'IMPORTANT'
+          ? { border: 'rgba(244, 63, 94, 0.35)', bg: 'rgba(244, 63, 94, 0.08)', badge: '#f43f5e' }
+          : kind === 'TIP'
+            ? { border: 'rgba(16, 185, 129, 0.35)', bg: 'rgba(16, 185, 129, 0.08)', badge: '#10b981' }
+            : kind === 'THEOREM'
+              ? { border: 'rgba(168, 85, 247, 0.38)', bg: 'rgba(168, 85, 247, 0.08)', badge: '#a855f7' }
+              : { border: 'rgba(10, 132, 255, 0.35)', bg: 'rgba(10, 132, 255, 0.08)', badge: '#0a84ff' };
+
+    return (
+      <NodeViewWrapper className="my-3.5 group relative" contentEditable={false}>
+        <div
+          className="rounded-[10px] border px-3.5 py-2.5 space-y-1.5"
+          style={{ borderColor: tone.border, backgroundColor: tone.bg }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
+              <span
+                className="mono text-[10px] uppercase tracking-[0.08em] px-1.5 py-0.5 rounded-[4px] fw-510 shrink-0"
+                style={{ color: tone.badge, backgroundColor: 'var(--bg)' }}
+              >
+                {kind}
+              </span>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => updateAttributes({ title: e.target.value })}
+                placeholder="Callout title…"
+                className="flex-1 bg-transparent text-[13px] fw-510 text-[var(--fg)] outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => deleteNode()}
+              className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--meta)] hover:text-[var(--fg)] cursor-pointer transition-opacity"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <textarea
+            rows={Math.max(1, body.split('\n').length)}
+            value={body}
+            onChange={(e) => updateAttributes({ body: e.target.value })}
+            placeholder="Write callout details…"
+            className="w-full bg-transparent text-[13.5px] leading-relaxed text-[var(--fg-2)] outline-none resize-none"
+          />
+        </div>
+      </NodeViewWrapper>
+    );
+  };
+
+  const CalloutBlock = Node.create({
+    name: 'calloutBlock',
+    group: 'block',
+    atom: true,
+    selectable: true,
+    addAttributes() {
+      return {
+        kind: { default: 'NOTE' },
+        title: { default: 'Note' },
+        body: { default: '' },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'div[data-type="callout-block"]' }];
+    },
+    renderHTML({ HTMLAttributes }) {
+      return ['div', mergeAttributes({ 'data-type': 'callout-block' }, HTMLAttributes)];
+    },
+    addNodeView() {
+      return ReactNodeViewRenderer(CalloutBlockNodeView, {
+        stopEvent: ({ event }) => {
+          const target = event.target as HTMLElement | null;
+          return Boolean(target && target.closest('input, textarea, button'));
+        },
+      });
+    },
+  });
+
+  return [InlineMath, BlockMath, ArtifactBlock, InlineImage, MarkdownTable, TaskBlock, CalloutBlock];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2097,6 +2238,36 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'solve' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'units': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'units' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'truth': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'truth' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'stats': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'stats' } },
             { type: 'paragraph' },
           ])
           .run();

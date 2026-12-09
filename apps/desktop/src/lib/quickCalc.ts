@@ -2,7 +2,13 @@ import { compileMathFn } from './mathEval';
 import { convertUnitByName, formatConvertedValue } from './unitConverter';
 import { computeMolarMass, searchElements, formatIsotopeLatex } from './periodicTable';
 import { searchStemConstants } from './stemConstants';
-import { solveAlgebraicEquation, symbolicDifferentiate } from './symbolicMath';
+import {
+  getTaylorExpansion,
+  solveAlgebraicEquation,
+  symbolicDifferentiate,
+  symbolicIntegrate,
+} from './symbolicMath';
+import { checkDimensionalConsistency } from './dimensionalAnalysis';
 
 export interface QuickCalcResult {
   kind: 'math' | 'unit' | 'base' | 'element' | 'molar' | 'constant' | 'symbolic';
@@ -42,6 +48,51 @@ export function evaluateQuickQuery(raw: string): QuickCalcResult | null {
         value: res.summary,
         insertText: `$$${res.latex}$$\n\n${res.steps.map((s) => `- ${s}`).join('\n')}`,
         detail: `${res.kind} · ${res.steps.length} steps`,
+      };
+    }
+  }
+
+  // 0c. Symbolic indefinite integration: "int 3x^2 - 2x + 5" or "integrate sin(2x)"
+  const intMatch = q.match(/^(?:int|integrate)\s+(.+)$/i);
+  if (intMatch) {
+    const res = symbolicIntegrate(intMatch[1]);
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: `∫ (${res.input}) dx`,
+        value: res.integral,
+        insertText: `$$${res.latex}$$`,
+        detail: res.steps[0]?.replace(/\$/g, ''),
+      };
+    }
+  }
+
+  // 0d. Taylor / Maclaurin series expansion: "taylor sin(x)"
+  const taylorMatch = q.match(/^taylor\s+(.+)$/i);
+  if (taylorMatch) {
+    const res = getTaylorExpansion(taylorMatch[1]);
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: `Taylor(${res.fn})`,
+        value: res.expansion,
+        insertText: `$$${res.latex}$$`,
+        detail: `Maclaurin series (order ${res.order})`,
+      };
+    }
+  }
+
+  // 0e. Physics dimensional analysis check: "dim E = m * c^2"
+  const dimMatch = q.match(/^dim\s+(.+)$/i);
+  if (dimMatch) {
+    const res = checkDimensionalConsistency(dimMatch[1]);
+    if (!res.error) {
+      return {
+        kind: 'symbolic',
+        label: `Dim Check: ${res.lhs} = ${res.rhs}`,
+        value: res.consistent ? `✓ Consistent ${res.lhsDim}` : `✗ ${res.lhsDim} ≠ ${res.rhsDim}`,
+        insertText: `\`${res.lhs}\` ${res.lhsDim} ${res.consistent ? '=' : '≠'} \`${res.rhs}\` ${res.rhsDim}`,
+        detail: res.consistent ? 'Dimensionally valid SI equation' : 'Dimensional mismatch detected',
       };
     }
   }

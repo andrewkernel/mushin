@@ -64,6 +64,9 @@ const ambientIntent = await loadTsModule('src/lib/ambientIntent.ts');
 const symbolicMath = await loadTsModule('src/lib/symbolicMath.ts');
 const backlinks = await loadTsModule('src/lib/backlinks.ts');
 const linearSystemMath = await loadTsModule('src/lib/linearSystemMath.ts');
+const dimensionalAnalysis = await loadTsModule('src/lib/dimensionalAnalysis.ts');
+const truthTableMath = await loadTsModule('src/lib/truthTableMath.ts');
+const statsMath = await loadTsModule('src/lib/statsMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -783,4 +786,52 @@ test('linearSystemMath: solves 3x3 and 2x2 systems via Gaussian elimination and 
   );
   assert.equal(sing.status, 'singular');
   assert.equal(sing.solution, null);
+});
+
+test('symbolicMath: performs symbolic integration and Maclaurin Taylor series expansions', () => {
+  const i1 = symbolicMath.symbolicIntegrate('3x^2 - 2x + 5');
+  assert.ok(i1 && i1.integral === 'x^3 - x^2 + 5x + C');
+
+  const i2 = symbolicMath.symbolicIntegrate('1/x');
+  assert.ok(i2 && i2.integral === 'ln|x| + C');
+
+  const t1 = symbolicMath.getTaylorExpansion('sin(x)');
+  assert.ok(t1 && t1.latex.includes('\\frac{x^3}{3!}'));
+});
+
+test('dimensionalAnalysis: verifies SI dimensional consistency and catches mismatches', () => {
+  const ok1 = dimensionalAnalysis.checkDimensionalConsistency('E = m * c^2');
+  assert.equal(ok1.consistent, true);
+  assert.equal(ok1.lhsDim, '[M · L^2 · T^-2]');
+
+  const ok2 = dimensionalAnalysis.checkDimensionalConsistency('v = sqrt(2 * g * h)');
+  assert.equal(ok2.consistent, true);
+
+  const bad = dimensionalAnalysis.checkDimensionalConsistency('F = m * v');
+  assert.equal(bad.consistent, false);
+});
+
+test('truthTableMath: classifies tautologies, contradictions, and computes DNF', () => {
+  const taut = truthTableMath.generateTruthTable('(A -> B) <-> (!A || B)');
+  assert.equal(taut.classification, 'Tautology');
+  assert.equal(taut.rows.length, 4);
+
+  const contra = truthTableMath.generateTruthTable('A && !A');
+  assert.equal(contra.classification, 'Contradiction');
+
+  const xor = truthTableMath.generateTruthTable('A ^ B');
+  assert.equal(xor.classification, 'Contingency');
+  assert.ok(xor.dnf.includes('¬A') && xor.dnf.includes('¬B'));
+});
+
+test('statsMath: computes descriptive statistics, quartiles, 95% CI, t-stat & histogram bins', () => {
+  const vals = statsMath.parseNumericDataset('10, 12, 14, 16, 18');
+  const s = statsMath.computeDescriptiveStats(vals, 14);
+  assert.ok(s);
+  assert.equal(s.count, 5);
+  assert.equal(s.mean, 14);
+  assert.equal(s.median, 14);
+  assert.equal(s.iqr, 4);
+  assert.equal(s.tStat, 0);
+  assert.equal(s.bins.length, 6);
 });

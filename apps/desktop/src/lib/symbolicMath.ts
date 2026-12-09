@@ -11,6 +11,20 @@ export interface SymbolicDiffResult {
   steps: string[];
 }
 
+export interface SymbolicIntegrateResult {
+  input: string;
+  integral: string;
+  latex: string;
+  steps: string[];
+}
+
+export interface TaylorSeriesResult {
+  fn: string;
+  order: number;
+  expansion: string;
+  latex: string;
+}
+
 export interface EquationSolveResult {
   input: string;
   kind: 'linear' | 'quadratic';
@@ -278,4 +292,147 @@ export function solveAlgebraicEquation(rawInput: string): EquationSolveResult | 
       `$x = \\frac{${fmtNum(-b)} \\pm i\\sqrt{${fmtNum(-disc)}}}{${fmtNum(2 * a)}} = ${reStr} \\pm ${imStr}i$`,
     ],
   };
+}
+
+/**
+ * 100% Offline Symbolic Indefinite Integration for polynomials and elementary functions.
+ */
+export function symbolicIntegrate(rawInput: string): SymbolicIntegrateResult | null {
+  const expr = rawInput.trim().replace(/\s*dx$/i, '').trim();
+  if (!expr) return null;
+
+  // Elementary integrals
+  const sinM = expr.match(/^([-+]?\d*\.?\d*)?\s*\*?\s*sin\(([-+]?\d*\.?\d*)?x\)$/i);
+  if (sinM) {
+    const a = sinM[1] === '-' ? -1 : sinM[1] ? parseFloat(sinM[1]) : 1;
+    const k = sinM[2] === '-' ? -1 : sinM[2] ? parseFloat(sinM[2]) : 1;
+    const c = -a / k;
+    const kStr = k === 1 ? '' : fmtNum(k);
+    const body = `${c === 1 ? '' : c === -1 ? '-' : fmtNum(c)}\\cos(${kStr}x) + C`;
+    return {
+      input: expr,
+      integral: body.replace(/\\cos/, 'cos'),
+      latex: `\\int ${expr.replace(/sin/i, '\\sin')}\\,dx = ${body}`,
+      steps: [`Use $\\int \\sin(kx)\\,dx = -\\frac{1}{k}\\cos(kx) + C$ with $k = ${fmtNum(k)}$`],
+    };
+  }
+
+  const cosM = expr.match(/^([-+]?\d*\.?\d*)?\s*\*?\s*cos\(([-+]?\d*\.?\d*)?x\)$/i);
+  if (cosM) {
+    const a = cosM[1] === '-' ? -1 : cosM[1] ? parseFloat(cosM[1]) : 1;
+    const k = cosM[2] === '-' ? -1 : cosM[2] ? parseFloat(cosM[2]) : 1;
+    const c = a / k;
+    const kStr = k === 1 ? '' : fmtNum(k);
+    const body = `${c === 1 ? '' : c === -1 ? '-' : fmtNum(c)}\\sin(${kStr}x) + C`;
+    return {
+      input: expr,
+      integral: body.replace(/\\sin/, 'sin'),
+      latex: `\\int ${expr.replace(/cos/i, '\\cos')}\\,dx = ${body}`,
+      steps: [`Use $\\int \\cos(kx)\\,dx = \\frac{1}{k}\\sin(kx) + C$ with $k = ${fmtNum(k)}$`],
+    };
+  }
+
+  const expM = expr.match(/^([-+]?\d*\.?\d*)?\s*\*?\s*(?:e\^|exp)\(?([-+]?\d*\.?\d*)?x\)?$/i);
+  if (expM) {
+    const a = expM[1] === '-' ? -1 : expM[1] ? parseFloat(expM[1]) : 1;
+    const k = expM[2] === '-' ? -1 : expM[2] ? parseFloat(expM[2]) : 1;
+    const c = a / k;
+    const kStr = k === 1 ? '' : fmtNum(k);
+    const body = `${c === 1 ? '' : c === -1 ? '-' : fmtNum(c)}e^{${kStr}x} + C`;
+    return {
+      input: expr,
+      integral: body,
+      latex: `\\int ${a === 1 ? '' : fmtNum(a)}e^{${kStr}x}\\,dx = ${body}`,
+      steps: [`Use $\\int e^{kx}\\,dx = \\frac{1}{k}e^{kx} + C$`],
+    };
+  }
+
+  if (/^1\/x$/i.test(expr.replace(/\s+/g, ''))) {
+    return {
+      input: '1/x',
+      integral: 'ln|x| + C',
+      latex: '\\int \\frac{1}{x}\\,dx = \\ln|x| + C',
+      steps: ['Standard reciprocal logarithm antiderivative'],
+    };
+  }
+
+  // Polynomial integration via reverse power rule
+  const terms = parsePolynomialTerms(expr);
+  if (!terms) return null;
+
+  const sortedPowers = Array.from(terms.keys()).sort((a, b) => b - a);
+  const intMap = new Map<number, number>();
+  const steps: string[] = [];
+
+  for (const p of sortedPowers) {
+    const c = terms.get(p) ?? 0;
+    if (Math.abs(c) < 1e-10) continue;
+    if (p === -1) return null; // handled separately
+    const nextP = p + 1;
+    const nextC = c / nextP;
+    intMap.set(nextP, (intMap.get(nextP) ?? 0) + nextC);
+    steps.push(`Reverse power rule: $\\int ${formatPolyTerm(c, p, true)}\\,dx = ${formatPolyTerm(nextC, nextP, true)}$`);
+  }
+
+  const outPowers = Array.from(intMap.keys()).sort((a, b) => b - a);
+  let body = '';
+  for (const p of outPowers) {
+    const c = intMap.get(p) ?? 0;
+    const part = formatPolyTerm(c, p, body.length === 0);
+    if (part) body += part;
+  }
+  const full = body ? `${body} + C` : 'C';
+
+  return {
+    input: expr,
+    integral: full,
+    latex: `\\int \\left(${expr}\\right)\\,dx = ${full}`,
+    steps,
+  };
+}
+
+/**
+ * Generates canonical Maclaurin / Taylor series expansions around x = 0.
+ */
+export function getTaylorExpansion(rawFn: string): TaylorSeriesResult | null {
+  const key = rawFn.trim().toLowerCase().replace(/\s+/g, '');
+  const table: Record<string, TaylorSeriesResult> = {
+    'sin(x)': {
+      fn: 'sin(x)',
+      order: 7,
+      expansion: 'x - x^3/6 + x^5/120 - x^7/5040',
+      latex: '\\sin(x) = x - \\frac{x^3}{3!} + \\frac{x^5}{5!} - \\frac{x^7}{7!} + O(x^9)',
+    },
+    'cos(x)': {
+      fn: 'cos(x)',
+      order: 6,
+      expansion: '1 - x^2/2 + x^4/24 - x^6/720',
+      latex: '\\cos(x) = 1 - \\frac{x^2}{2!} + \\frac{x^4}{4!} - \\frac{x^6}{6!} + O(x^8)',
+    },
+    'e^x': {
+      fn: 'e^x',
+      order: 5,
+      expansion: '1 + x + x^2/2 + x^3/6 + x^4/24 + x^5/120',
+      latex: 'e^x = 1 + x + \\frac{x^2}{2!} + \\frac{x^3}{3!} + \\frac{x^4}{4!} + O(x^5)',
+    },
+    'exp(x)': {
+      fn: 'e^x',
+      order: 5,
+      expansion: '1 + x + x^2/2 + x^3/6 + x^4/24 + x^5/120',
+      latex: 'e^x = 1 + x + \\frac{x^2}{2!} + \\frac{x^3}{3!} + \\frac{x^4}{4!} + O(x^5)',
+    },
+    'ln(1+x)': {
+      fn: 'ln(1+x)',
+      order: 5,
+      expansion: 'x - x^2/2 + x^3/3 - x^4/4 + x^5/5',
+      latex: '\\ln(1+x) = x - \\frac{x^2}{2} + \\frac{x^3}{3} - \\frac{x^4}{4} + O(x^5)',
+    },
+    '1/(1-x)': {
+      fn: '1/(1-x)',
+      order: 5,
+      expansion: '1 + x + x^2 + x^3 + x^4 + x^5',
+      latex: '\\frac{1}{1-x} = 1 + x + x^2 + x^3 + x^4 + O(x^5)\\quad(|x|<1)',
+    },
+  };
+  return table[key] ?? null;
 }
