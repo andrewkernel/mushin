@@ -26,6 +26,9 @@ import {
   extractSymbolTable,
   formatGlossaryMarkdown,
 } from '../lib/glossaryEngine';
+import { compileDailyLectureDigest } from '../lib/aiStudyEngines';
+import { buildYearInResearchWrapped, computeWcagContrast } from '../lib/platformEngines';
+import { buildMushinDeepLink } from '../lib/interopEngines';
 import {
   exportFormulaIndexMarkdown,
   extractVaultFormulaIndex,
@@ -346,6 +349,50 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
           showToast(`Copied ${syms.length} vault symbols as Markdown table`);
         },
       },
+      {
+        label: 'Compile Daily Lecture Digest Note',
+        group: 'STEM',
+        run: () => {
+          const today = new Date().toISOString().slice(0, 10);
+          const md = compileDailyLectureDigest(notes, today);
+          createNewNote(`Daily Digest ${today}`, 'Study Guides', md);
+          setMode('editor');
+          showToast(`Created Daily Digest for ${today}`);
+        },
+      },
+      {
+        label: 'Copy Mushin Deep Link (mushin://open) for Active Note',
+        group: 'Share',
+        run: () => {
+          if (!activeNote) return;
+          const uri = buildMushinDeepLink(activeNote.title);
+          void navigator.clipboard?.writeText(uri);
+          showToast(`Copied deep link: ${uri}`);
+        },
+      },
+      {
+        label: 'Audit Active Theme WCAG Contrast Ratio',
+        group: 'Appearance',
+        run: () => {
+          const curTheme = THEMES.find((t) => t.id === themeId) || THEMES[0];
+          const res = computeWcagContrast(curTheme.tokens.fg, curTheme.tokens.bg);
+          showToast(
+            res
+              ? `${curTheme.name}: ${res.ratio}:1 (${res.passAAA ? 'WCAG AAA ✓' : res.passAA ? 'WCAG AA ✓' : 'Low contrast'})`
+              : 'Could not compute theme contrast'
+          );
+        },
+      },
+      {
+        label: 'Show "Year in Research" Wrapped Summary',
+        group: 'View',
+        run: () => {
+          const w = buildYearInResearchWrapped(notes, 0);
+          showToast(
+            `Wrapped: ${w.totalNotes} notes · ${w.totalWords} words · ${w.totalEquations} eqs · ${w.totalLabs} labs · Top: ${w.topDiscipline}`
+          );
+        },
+      },
       { label: 'Show Keyboard Shortcuts Cheat Sheet (⌘/)', group: 'Help', run: () => setShortcutsModalOpen(true) },
       { label: 'Manage ChatGPT / Codex Subscription Auth', group: 'AI', run: () => setCodexModalOpen(true) },
       // Smart Text Transforms
@@ -478,6 +525,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
     query,
     notes,
     activeNote,
+    themeId,
     createNewNote,
     onOpenVault,
     onExportHtml,

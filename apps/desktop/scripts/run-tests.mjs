@@ -97,6 +97,17 @@ const csEngines = await loadTsModule('src/lib/csEngines.ts');
 const graphIntelligence = await loadTsModule('src/lib/graphIntelligence.ts');
 const examEngines = await loadTsModule('src/lib/examEngines.ts');
 const importers = await loadTsModule('src/lib/importers.ts');
+const latexMacros = await loadTsModule('src/lib/latexMacros.ts');
+const editorExtensionsLib = await loadTsModule('src/lib/editorExtensionsLib.ts');
+const advancedMath = await loadTsModule('src/lib/advancedMath.ts');
+const chemBioEngines = await loadTsModule('src/lib/chemBioEngines.ts');
+const hardwareEngines = await loadTsModule('src/lib/hardwareEngines.ts');
+const aiStudyEngines = await loadTsModule('src/lib/aiStudyEngines.ts');
+const graphAdvanced = await loadTsModule('src/lib/graphAdvanced.ts');
+const studyAdvanced = await loadTsModule('src/lib/studyAdvanced.ts');
+const vaultReliability = await loadTsModule('src/lib/vaultReliability.ts');
+const interopEngines = await loadTsModule('src/lib/interopEngines.ts');
+const platformEngines = await loadTsModule('src/lib/platformEngines.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -1350,4 +1361,154 @@ test('SPEC-129, 130, 150, 151 (importers): Notion UUID cleaner, Roam JSON, flavo
 
   const sheet = importers.buildTwoColumnCheatSheetHtml('Midterm 1', [{ heading: 'Kinematics', items: ['v = v0 + at'] }]);
   assert.ok(sheet.includes('column-count: 2') && sheet.includes('Kinematics'));
+});
+
+test('SPEC-003, 005, 013, 016, 019 (latexMacros & editorExtensionsLib): macros, footnotes, table sort/CSV, auto-pair & word diff', () => {
+  const macros = latexMacros.parseLatexMacros('\\newcommand{\\R}{\\mathbb{R}}\n\\newcommand{\\pd}[2]{\\frac{\\partial #1}{\\partial #2}}');
+  assert.equal(macros.length, 2);
+  assert.equal(latexMacros.expandLatexMacros('x \\in \\R, \\pd{u}{t}', macros), 'x \\in \\mathbb{R}, \\frac{\\partial u}{\\partial t}');
+
+  const fn = editorExtensionsLib.extractFootnotes('Text[^1].\n[^1]: Proof details.');
+  assert.equal(fn.definitions['1'], 'Proof details.');
+
+  const tbl = editorExtensionsLib.parseDelimitedToTable('Name,Val\nB,20\nA,10');
+  const sorted = editorExtensionsLib.sortTableRows(tbl, 1, true);
+  assert.equal(sorted[1][0], 'A');
+  assert.equal(editorExtensionsLib.evaluateTableFormula(tbl, 1, 'SUM'), 30);
+
+  assert.equal(editorExtensionsLib.wrapSelectionWithOperator('a+b', '/'), '\\frac{a+b}{}');
+  const diff = editorExtensionsLib.computeWordDiff('a b c', 'a x c');
+  assert.ok(diff.some((d) => d.type === 'remove' && d.text === 'b'));
+  assert.ok(diff.some((d) => d.type === 'add' && d.text === 'x'));
+});
+
+test('SPEC-026, 031, 037, 038 (advancedMath): definite integral, line integral, inequality & Einstein tensor check', () => {
+  const def = advancedMath.verifyDefiniteIntegral('x^2', 0, 3);
+  assert.ok(def && Math.abs(def.numerical - 9) < 1e-4);
+
+  // ∫_C (-y dx + x dy) around unit circle = 2π by Green's theorem
+  const circ = advancedMath.computeLineIntegral2D({
+    fx: (_x, y) => -y,
+    fy: (x) => x,
+    rx: (t) => Math.cos(t),
+    ry: (t) => Math.sin(t),
+    tMin: 0,
+    tMax: 2 * Math.PI,
+  });
+  assert.ok(Math.abs(circ - 2 * Math.PI) < 1e-2);
+
+  const ineq = advancedMath.solveQuadraticInequality(1, 0, -4, '<');
+  assert.equal(ineq.interval, '(-2.000, 2.000)');
+
+  assert.equal(advancedMath.validateEinsteinIndices('A^i B_i C^j').valid, true);
+  assert.equal(advancedMath.validateEinsteinIndices('A^i B^i').valid, false);
+});
+
+test('SPEC-044, 046, 048, 054 (chemBio & hardware): SMILES, orbitals, RISC-V pipeline hazards & 2-layer MLP', () => {
+  const asp = chemBioEngines.analyzeSmiles('CC(=O)Oc1ccccc1C(=O)O');
+  assert.ok(asp && asp.functionalGroups.includes('Aromatic Benzene Ring') && asp.functionalGroups.includes('Carboxylic Acid (-COOH)'));
+
+  const orb = chemBioEngines.analyzeAtomicOrbital(3, 2, 0);
+  assert.ok(orb && orb.subshell === '3d' && orb.radialNodes === 0 && orb.angularNodes === 2);
+
+  const pipe = hardwareEngines.analyzeRiscvPipeline([
+    { op: 'LW', rd: 'x1', rs1: 'x2', rs2: null },
+    { op: 'ADD', rd: 'x3', rs1: 'x1', rs2: 'x4' },
+  ], true);
+  assert.equal(pipe.stallCycles, 1);
+
+  const mlp = hardwareEngines.trainSmallMlp2D([
+    { x1: 0, x2: 0, y: 0 },
+    { x1: 0, x2: 1, y: 1 },
+    { x1: 1, x2: 0, y: 1 },
+    { x1: 1, x2: 1, y: 1 },
+  ], 300, 1.0);
+  assert.equal(mlp.accuracy, 1);
+});
+
+test('SPEC-065, 067, 068, 073, 078, 079, 087 (aiStudyEngines): Socratic ladder, prereqs, audio eqs, classifier, budget, digest & lit matrix', () => {
+  assert.equal(aiStudyEngines.buildSocraticHintLadder('Find velocity', 'Kinematics').length, 4);
+  const missing = aiStudyEngines.detectMissingPrerequisites('We study Singular Value Decomposition', ['Eigenvalues']);
+  assert.ok(missing.includes('Orthogonal Matrices'));
+
+  const enriched = aiStudyEngines.enrichTranscriptWithEquations([{ time: '00:05', text: 'integral from 0 to pi of sin x dx' }]);
+  assert.ok(enriched[0].detectedLatex?.includes('\\int'));
+
+  assert.equal(aiStudyEngines.suggestFolderAndTags('Quantum Hamiltonian $$H\\psi=E\\psi$$').folder, 'Physics');
+  assert.ok(aiStudyEngines.estimateContextBudget({ activeNote: 'abcd', ragChunks: '', selection: '', history: '' }).totalTokens === 1);
+  assert.ok(aiStudyEngines.compileDailyLectureDigest([], '2026-12-09').includes('Daily Lecture Digest'));
+  assert.ok(aiStudyEngines.buildLiteratureMatrixMarkdown([{ title: 'Attention', method: 'Transformer', dataset: 'WMT', metric: '28.4 BLEU' }]).includes('Transformer'));
+});
+
+test('SPEC-090, 091, 095 (graphAdvanced): community detection, nested tag tree & tamper-evident lab log chain', () => {
+  const comm = graphAdvanced.detectGraphCommunities(['a', 'b', 'c', 'd'], [{ from: 'a', to: 'b' }, { from: 'c', to: 'd' }]);
+  assert.equal(comm.a, comm.b);
+  assert.equal(comm.c, comm.d);
+
+  const tree = graphAdvanced.buildTagTaxonomyTree(['#physics/quantum/spin', '#physics/optics']);
+  assert.equal(tree[0].name, 'physics');
+  assert.equal(tree[0].children.length, 2);
+
+  let chain = graphAdvanced.appendLabLogEntry([], 'Experiment 1: V=5.0V', '2026-12-09T00:00:00Z');
+  chain = graphAdvanced.appendLabLogEntry(chain, 'Experiment 2: I=0.5A', '2026-12-09T01:00:00Z');
+  assert.equal(graphAdvanced.verifyLabLogChain(chain), true);
+  chain[0].content = 'Tampered';
+  assert.equal(graphAdvanced.verifyLabLogChain(chain), false);
+});
+
+test('SPEC-104, 107, 110, 118, 119, 120 (studyAdvanced): mock exam, parametric STEM, Q::A sync, distractors, decay & quiz HTML', () => {
+  assert.equal(studyAdvanced.scoreMockExam([{ maxPoints: 50, earnedPoints: 45 }, { maxPoints: 50, earnedPoints: 45 }]).letter, 'A');
+  const prob = studyAdvanced.generateParametricProblem('ohms', 42);
+  assert.equal(prob.unit, 'A');
+
+  const sync = studyAdvanced.syncQaBlocksWithCards('- Force :: ma\n- Energy :: mc^2', [{ id: '1', front: 'Force', back: 'old' }]);
+  assert.equal(sync.added.length, 1);
+  assert.equal(sync.updated.length, 1);
+
+  assert.equal(studyAdvanced.generateStemDistractors(10, 'm/s').length, 3);
+  const quizHtml = studyAdvanced.buildSelfGradingQuizHtml('Quiz 1', [{ prompt: '2+2?', options: ['3', '4'], correctIndex: 1 }]);
+  assert.ok(quizHtml.includes('grade()') && quizHtml.includes('Quiz 1'));
+});
+
+test('SPEC-127, 128, 132, 138, 152, 153, 156, 158 (vaultReliability & interopEngines): 3-way merge, Obsidian, doctor, daily note, lab JSON, deep link, CSV & MathML', () => {
+  const m = vaultReliability.mergeThreeWayLines('a\nb', 'a\nb-local', 'a-remote\nb');
+  assert.equal(m.hasConflicts, false);
+  assert.equal(m.merged, 'a-remote\nb-local');
+
+  assert.ok(vaultReliability.normalizeObsidianMarkdown('> [!note] Hi ==key==').includes('> [!NOTE] Hi **key**'));
+  assert.equal(vaultReliability.runVaultDoctor([{ name: 'a.md', content: '$$x^2$$' }]).healthy, true);
+  assert.equal(vaultReliability.buildDailyNoteFromTemplate('YYYY-MM-DD — {{course}}', '# {{date}}', { dateIso: '2026-12-09', course: 'CS229' }).title, '2026-12-09 — CS229');
+
+  const dir = interopEngines.serializeLabDirective('pid', { kp: 2, ki: 1 });
+  assert.equal(interopEngines.parseLabDirective(dir)?.state?.kp, 2);
+  const uri = interopEngines.buildMushinDeepLink('Quantum', 'Spin');
+  assert.deepEqual(interopEngines.parseMushinDeepLink(uri), { note: 'Quantum', heading: 'Spin' });
+  assert.ok(interopEngines.exportDatasetToCsv(['x', 'y'], [[1, 2]]).includes('1,2'));
+  assert.ok(interopEngines.latexToMathMl('\\frac{a}{b}').includes('<mfrac>'));
+});
+
+test('SPEC-177, 178, 180, 187, 199 (platformEngines): keybinding conflicts, WCAG contrast, migrations, syllabus & wrapped', () => {
+  const conflicts = platformEngines.detectKeybindingConflicts([
+    { id: 'a', combo: 'Mod+K', label: 'A' },
+    { id: 'b', combo: 'mod+k', label: 'B' },
+  ]);
+  assert.equal(conflicts.length, 1);
+
+  const contrast = platformEngines.computeWcagContrast('#ffffff', '#000000');
+  assert.ok(contrast && contrast.ratio === 21 && contrast.passAAA);
+
+  const mig = platformEngines.runStateMigrations({ schemaVersion: 1, theme: 'old' }, [
+    { toVersion: 2, migrate: (s) => ({ ...s, theme: 'apple-dark' }) },
+  ]);
+  assert.equal(mig.schemaVersion, 2);
+  assert.equal(mig.theme, 'apple-dark');
+
+  const dl = platformEngines.extractSyllabusDeadlines('Midterm Exam — Oct 14\nHomework 3 - Nov 2');
+  assert.equal(dl.length, 2);
+  assert.equal(dl[0].kind, 'exam');
+
+  const wrap = platformEngines.buildYearInResearchWrapped([{ id: '1', title: 'N', folder: 'Physics', updatedAt: 'Now', content: '$$E=mc^2$$\n:::artifact ode' }], 42);
+  assert.equal(wrap.totalEquations, 1);
+  assert.equal(wrap.totalLabs, 1);
+  assert.equal(wrap.topDiscipline, 'Physics');
 });
