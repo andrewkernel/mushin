@@ -1051,6 +1051,7 @@ export interface WysiwygEditorProps {
   useSerifHeadings: boolean;
   monoHeadings?: boolean;
   onExportHtml: () => void;
+  onActiveLineChange?: (lineText: string) => void;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1181,6 +1182,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   useSerifHeadings,
   monoHeadings = false,
   onExportHtml,
+  onActiveLineChange,
 }) => {
   const [mathPopover, setMathPopover] = useState<ActiveMathPopover | null>(null);
   const [selectedMathIdx, setSelectedMathIdx] = useState(0);
@@ -2060,10 +2062,12 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       const md = tiptapDocToMarkdown(ed.getJSON());
       lastEmittedMarkdownRef.current = md;
       onChange(md);
+      onActiveLineChange?.(ed.state.selection.$from.parent.textContent);
       inspectCaretContext(ed);
     },
     onSelectionUpdate: ({ editor: ed }) => {
       if (isApplyingExternalRef.current) return;
+      onActiveLineChange?.(ed.state.selection.$from.parent.textContent);
       inspectCaretContext(ed);
     },
   });

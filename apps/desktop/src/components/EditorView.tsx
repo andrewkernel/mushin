@@ -207,6 +207,7 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   const [ambientEnabled, setAmbientEnabled] = useState(true);
   const [ambientIntent, setAmbientIntent] = useState<AmbientIntentSuggestion | null>(null);
   const [dismissedIntentId, setDismissedIntentId] = useState<string | null>(null);
+  const [activeCursorLine, setActiveCursorLine] = useState('');
   const [qolPrefs, setQolPrefs] = useState(() => loadQoLPrefs());
   const [attachment, setAttachment] = useState<{
     name: string;
@@ -247,30 +248,41 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
     return () => window.clearInterval(id);
   }, [lectureMode, lectureRunning]);
 
-  // Debounced 220ms Ambient Intent Skimmer (zero-latency local tier, never flickers mid-word)
+  // Debounced 160ms Ambient Intent Skimmer on the live cursor line (works anywhere in the note)
   useEffect(() => {
     if (!ambientEnabled || !activeContent) {
       setAmbientIntent(null);
       return;
     }
     const timer = window.setTimeout(() => {
-      const detected = detectAmbientIntent(activeContent);
+      const detected = detectAmbientIntent(activeContent, activeCursorLine);
       if (detected && detected.id === dismissedIntentId) {
         setAmbientIntent(null);
       } else {
         setAmbientIntent(detected);
       }
-    }, 220);
+    }, 160);
     return () => window.clearTimeout(timer);
-  }, [ambientEnabled, activeContent, dismissedIntentId]);
+  }, [ambientEnabled, activeContent, activeCursorLine, dismissedIntentId]);
 
   const acceptAmbientIntent = useCallback(() => {
     if (!ambientIntent || !activeId || activeContent === undefined) return;
-    updateNoteContent(activeId, `${activeContent.trimEnd()}\n\n${ambientIntent.insertMarkdown}\n`);
+    // Insert cleanly right after the active cursor line if found, else append at bottom
+    const needle = activeCursorLine.trim();
+    let nextContent = `${activeContent.trimEnd()}\n\n${ambientIntent.insertMarkdown}\n`;
+    if (needle.length >= 3) {
+      const idx = activeContent.indexOf(needle);
+      if (idx !== -1) {
+        const lineEnd = activeContent.indexOf('\n', idx + needle.length);
+        const pos = lineEnd === -1 ? activeContent.length : lineEnd;
+        nextContent = `${activeContent.slice(0, pos)}\n\n${ambientIntent.insertMarkdown}\n${activeContent.slice(pos).replace(/^\n+/, '\n')}`;
+      }
+    }
+    updateNoteContent(activeId, nextContent);
     showToast(`Materialized: ${ambientIntent.title.replace(/^Insert\s+/i, '')}`);
     setDismissedIntentId(ambientIntent.id);
     setAmbientIntent(null);
-  }, [ambientIntent, activeId, activeContent, updateNoteContent, showToast]);
+  }, [ambientIntent, activeId, activeContent, activeCursorLine, updateNoteContent, showToast]);
 
   const formatLectureTime = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -1166,6 +1178,7 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
                 useSerifHeadings={useSerifHeadings}
                 monoHeadings={theme.monoHeadings}
                 onExportHtml={onExportHtml}
+                onActiveLineChange={setActiveCursorLine}
               />
 
               {/* Smart Empty-State Quick Template Starters */}

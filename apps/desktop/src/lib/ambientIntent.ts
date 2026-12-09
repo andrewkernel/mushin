@@ -22,109 +22,109 @@ const ARTIFACT_RULES: ArtifactRule[] = [
     id: 'surface3d',
     title: 'Insert 3D Surface Plotter',
     subtitle: 'Interactive z = f(x, y) mesh',
-    pattern: /\b(?:3d\s+(?:graph|plot|surface)|paraboloid|saddle\s+point|multivariable\s+surface|z\s*=\s*f\s*\(\s*x\s*,\s*y\s*\))\b/i,
+    pattern: /\b(?:3d\s+(?:graph|plot|surface)|surface3d|paraboloid|saddle\s+point|multivariable\s+surface|z\s*=\s*f\s*\(\s*x\s*,\s*y\s*\))\b/i,
   },
   {
     id: 'vectorfield',
     title: 'Insert ODE Vector Field Lab',
     subtitle: 'Slope field & RK4 phase portrait',
-    pattern: /\b(?:vector\s+field|phase\s+portrait|slope\s+field|ode\s+trajectory|autonomous\s+system|limit\s+cycle)\b/i,
+    pattern: /\b(?:vector\s+field|vectorfield|phase\s+portrait|slope\s+field|ode\s+trajectory|limit\s+cycle)\b/i,
   },
   {
     id: 'quantum',
     title: 'Insert 1D Quantum Wavefunction Lab',
     subtitle: 'Infinite well & harmonic oscillator',
-    pattern: /\b(?:particle\s+in\s+a\s+box|infinite\s+(?:square\s+)?well|wavefunction|quantum\s+harmonic|schr[oö]dinger\s+(?:well|lab|sim)|superposition\s+state)\b/i,
+    pattern: /\b(?:particle\s+in\s+a\s+box|infinite\s+(?:square\s+)?well|wavefunction|quantum|schr[oö]dinger)\b/i,
   },
   {
     id: 'optics',
     title: 'Insert Thin Lens & Optics Bench',
     subtitle: 'Interactive principal ray tracer',
-    pattern: /\b(?:thin\s+lens|ray\s+(?:diagram|optics|tracing)|converging\s+lens|diverging\s+lens|focal\s+length\s+diagram)\b/i,
+    pattern: /\b(?:thin\s+lens|ray\s+(?:diagram|optics|tracing)|converging\s+lens|diverging\s+lens|optics)\b/i,
   },
   {
     id: 'algo',
     title: 'Insert Graph Algorithm Visualizer',
     subtitle: 'Step-by-step BFS, DFS, Dijkstra, A*',
-    pattern: /\b(?:dijkstra|shortest\s+path\s+(?:graph|algo|visual)|bfs\s+vs\s+dfs|a\*\s+search|graph\s+traversal|visualize\s+(?:bfs|dfs|dijkstra))\b/i,
+    pattern: /\b(?:dijkstra|shortest\s+path|bfs|dfs|a\*\s+search|graph\s+traversal)\b/i,
   },
   {
     id: 'fourier',
     title: 'Insert Fourier Series Lab',
     subtitle: 'Interactive harmonic synthesis',
-    pattern: /\b(?:fourier\s+(?:series|harmonics|synthesis)|square\s+wave\s+harmonics|sawtooth\s+wave|gibbs\s+phenomenon)\b/i,
+    pattern: /\b(?:fourier|square\s+wave\s+harmonics|sawtooth\s+wave|gibbs\s+phenomenon)\b/i,
   },
   {
     id: 'prob',
     title: 'Insert Normal Probability Lab',
     subtitle: 'Gaussian curve, z-score & p-value',
-    pattern: /\b(?:normal\s+distribution|bell\s+curve|gaussian\s+(?:curve|distribution)|z-?score\s+area|standard\s+normal)\b/i,
+    pattern: /\b(?:normal\s+distribution|bell\s+curve|gaussian|z-?score)\b/i,
   },
   {
     id: 'matrix',
     title: 'Insert 2×2 Matrix & Eigenvalue Lab',
     subtitle: 'Determinant, trace, inverse & eigenpairs',
-    pattern: /\b(?:2x2\s+matrix|eigenvalues?\s+(?:calculator|lab|check)|matrix\s+inverse\s+check|characteristic\s+polynomial)\b/i,
+    pattern: /\b(?:matrix|eigenvalues?|determinant|characteristic\s+polynomial)\b/i,
   },
   {
     id: 'svd',
     title: 'Insert SVD Geometry Visualizer',
     subtitle: 'Interactive A = UΣVᵀ decomposition',
-    pattern: /\b(?:singular\s+value\s+decomposition|svd\s+(?:visual|geometry|plot))\b/i,
+    pattern: /\b(?:singular\s+value\s+decomposition|svd)\b/i,
   },
   {
     id: 'calc',
     title: 'Insert Calculus Derivative & Integral Lab',
     subtitle: 'Tangent slope & Simpson definite integral',
-    pattern: /\b(?:tangent\s+line\s+(?:plot|graph)|area\s+under\s+(?:the\s+)?curve|riemann\s+sum|definite\s+integral\s+(?:plot|visual))\b/i,
+    pattern: /\b(?:tangent\s+line|area\s+under\s+(?:the\s+)?curve|riemann\s+sum|definite\s+integral)\b/i,
   },
   {
     id: 'circuit',
     title: 'Insert RC Circuit Lab',
     subtitle: 'Time constant τ = RC & transient response',
-    pattern: /\b(?:rc\s+circuit|capacitor\s+charging|time\s+constant\s+tau|low-?pass\s+filter\s+cutoff)\b/i,
+    pattern: /\b(?:rc\s+circuit|capacitor\s+charging|time\s+constant|low-?pass\s+filter)\b/i,
   },
   {
     id: 'chem',
     title: 'Insert Chemistry Stoichiometry Lab',
     subtitle: 'Molar mass & mole calculator',
-    pattern: /\b(?:stoichiometry\s+(?:calc|lab|check)|molar\s+mass\s+(?:calc|table)|limiting\s+reagent)\b/i,
+    pattern: /\b(?:stoichiometry|molar\s+mass|limiting\s+reagent)\b/i,
   },
   {
     id: 'regress',
     title: 'Insert Linear Regression Lab',
     subtitle: 'OLS line of best fit & R²',
-    pattern: /\b(?:linear\s+regression|line\s+of\s+best\s+fit|least\s+squares\s+fit|scatter\s+plot\s+data)\b/i,
+    pattern: /\b(?:linear\s+regression|line\s+of\s+best\s+fit|least\s+squares|scatter\s+plot)\b/i,
   },
   {
     id: 'complex',
     title: 'Insert Complex Plane (Argand) Lab',
     subtitle: 'Polar form, phasors & complex ops',
-    pattern: /\b(?:complex\s+plane|argand\s+diagram|phasor\s+diagram)\b/i,
+    pattern: /\b(?:complex\s+plane|argand|phasor)\b/i,
   },
   {
     id: 'projectile',
     title: 'Insert Projectile Motion Lab',
     subtitle: 'Launch angle, drag & trajectory',
-    pattern: /\b(?:projectile\s+(?:motion|trajectory)|launch\s+angle\s+(?:sim|plot))\b/i,
+    pattern: /\b(?:projectile|launch\s+angle|ballistic\s+trajectory)\b/i,
   },
   {
     id: 'diagram',
     title: 'Insert Concept Flowchart Diagram',
     subtitle: 'Live arrow-chained system diagram',
-    pattern: /\b(?:flowchart|block\s+diagram|state\s+diagram|architecture\s+diagram|draw\s+a\s+diagram)\b/i,
+    pattern: /\b(?:flowchart|block\s+diagram|state\s+diagram|architecture\s+diagram|diagram)\b/i,
   },
   {
     id: 'compute',
     title: 'Insert STEM Compute Cell',
     subtitle: 'Live offline variable & formula sandbox',
-    pattern: /\b(?:compute\s+cell|verify\s+numerically|plug\s+in\s+numbers|numerical\s+check|scratch\s+calc)\b/i,
+    pattern: /\b(?:compute\s+cell|verify\s+numerically|plug\s+in\s+numbers|calculator)\b/i,
   },
   {
     id: 'plot',
     title: 'Insert Function Plotter',
     subtitle: 'Interactive 2D f(x) curve plotter',
-    pattern: /\b(?:graph\s+(?:this|the\s+function|of|f\(x\))|plot\s+(?:this|the\s+function|f\(x\)|curve)|sketch\s+(?:the\s+)?graph)\b/i,
+    pattern: /\b(?:graph|plot|sketch\s+(?:the\s+)?curve)\b/i,
   },
 ];
 
@@ -152,7 +152,7 @@ const SNIPPET_RULES: SnippetRule[] = [
     title: "Insert Bayes' Theorem",
     subtitle: 'Posterior probability formula',
     kind: 'snippet',
-    pattern: /\bbayes'?\s+(?:theorem|rule|formula)\b/i,
+    pattern: /\bbayes'?\s*(?:theorem|rule|formula)?\b/i,
     insertMarkdown: '$$P(A \\mid B) = \\frac{P(B \\mid A)P(A)}{P(B)}$$',
   },
   {
@@ -211,32 +211,35 @@ const SNIPPET_RULES: SnippetRule[] = [
 ];
 
 /**
- * Skims the latest line / sentence of the active note in < 0.1ms and returns
- * a single high-confidence ambient suggestion (interactive lab, formula, or structure)
- * ready to materialize with 1 tap.
+ * Skims the active cursor line (or latest line if omitted) in < 0.1ms and returns
+ * a single high-confidence ambient suggestion ready to materialize with ⌘. or 1 click.
  */
-export function detectAmbientIntent(fullContent: string): AmbientIntentSuggestion | null {
-  const trimmed = fullContent.trimEnd();
-  if (!trimmed) return null;
+export function detectAmbientIntent(
+  fullContent: string,
+  activeLine?: string
+): AmbientIntentSuggestion | null {
+  let targetLine = (activeLine ?? '').trim();
 
-  // Inspect only the last non-empty line (the active thought at the end of the note)
-  const lines = trimmed.split('\n');
-  let lastLine = '';
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const candidate = lines[i].trim();
-    if (candidate && !candidate.startsWith(':::artifact')) {
-      lastLine = candidate;
-      break;
+  if (!targetLine) {
+    const trimmed = fullContent.trimEnd();
+    if (!trimmed) return null;
+    const lines = trimmed.split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const candidate = lines[i].trim();
+      if (candidate && !candidate.startsWith(':::artifact')) {
+        targetLine = candidate;
+        break;
+      }
     }
   }
-  if (!lastLine || lastLine.length < 4) return null;
-  // Don't suggest if the last line is already a LaTeX block or table row
-  if (lastLine.startsWith('$$') || lastLine.startsWith('|')) return null;
 
-  // 1. Dynamic natural-language math intents ("sqrt of x^2+1", "square root of 2x", "integral of sin(x)")
-  const sqrtMatch = lastLine.match(/\b(?:sqrt|square\s+root)\s+(?:of\s+)?([A-Za-z0-9+\-*/^() ]{1,28})$/i);
-  if (sqrtMatch && sqrtMatch[1].trim().length >= 1) {
-    const inner = sqrtMatch[1].trim();
+  if (!targetLine || targetLine.length < 3) return null;
+  if (targetLine.startsWith('$$') || targetLine.startsWith('|')) return null;
+
+  // 1. Dynamic natural-language math intents (including standalone `sqrt`, `integral`, `derivative`, `sum`, `limit`)
+  const sqrtExprMatch = targetLine.match(/\b(?:sqrt|square\s+root)\s*(?:of\s+)?\(?([A-Za-z0-9+\-*/^ ]{1,28})\)?$/i);
+  if (sqrtExprMatch && sqrtExprMatch[1].trim().length >= 1) {
+    const inner = sqrtExprMatch[1].trim();
     return {
       id: `math-sqrt-${inner}`,
       kind: 'math',
@@ -245,8 +248,17 @@ export function detectAmbientIntent(fullContent: string): AmbientIntentSuggestio
       insertMarkdown: `$\\sqrt{${inner}}$`,
     };
   }
+  if (/\b(?:sqrt|square\s+root)\b$/i.test(targetLine)) {
+    return {
+      id: 'math-sqrt-template',
+      kind: 'math',
+      title: 'Insert √(x) Radical',
+      subtitle: 'Inline KaTeX square root',
+      insertMarkdown: '$\\sqrt{x}$',
+    };
+  }
 
-  const intMatch = lastLine.match(/\bintegral\s+of\s+([A-Za-z0-9+\-*/^() ]{1,28})$/i);
+  const intMatch = targetLine.match(/\bintegral\s+of\s+([A-Za-z0-9+\-*/^() ]{1,28})$/i);
   if (intMatch && intMatch[1].trim().length >= 1) {
     const inner = intMatch[1].trim();
     return {
@@ -257,8 +269,17 @@ export function detectAmbientIntent(fullContent: string): AmbientIntentSuggestio
       insertMarkdown: `$$\\int ${inner}\\,dx$$`,
     };
   }
+  if (/\bintegral\b$/i.test(targetLine)) {
+    return {
+      id: 'math-int-template',
+      kind: 'math',
+      title: 'Insert Definite Integral ∫ₐᵇ f(x) dx',
+      subtitle: 'Display KaTeX integral',
+      insertMarkdown: '$$\\int_{a}^{b} f(x)\\,dx$$',
+    };
+  }
 
-  const derivMatch = lastLine.match(/\bderivative\s+of\s+([A-Za-z0-9+\-*/^() ]{1,28})$/i);
+  const derivMatch = targetLine.match(/\bderivative\s+of\s+([A-Za-z0-9+\-*/^() ]{1,28})$/i);
   if (derivMatch && derivMatch[1].trim().length >= 1) {
     const inner = derivMatch[1].trim();
     return {
@@ -269,11 +290,32 @@ export function detectAmbientIntent(fullContent: string): AmbientIntentSuggestio
       insertMarkdown: `$$\\frac{d}{dx}\\left(${inner}\\right)$$`,
     };
   }
+  if (/\bderivative\b$/i.test(targetLine)) {
+    return {
+      id: 'math-deriv-template',
+      kind: 'math',
+      title: 'Insert Derivative d/dx f(x)',
+      subtitle: 'Display KaTeX derivative',
+      insertMarkdown: '$$\\frac{d}{dx} f(x)$$',
+    };
+  }
 
-  // 2. Interactive STEM Artifact intents (skip if that exact artifact was just inserted in the last 3 lines)
-  const recentTail = lines.slice(-4).join('\n');
+  if (/\bsummation\b$/i.test(targetLine)) {
+    return {
+      id: 'math-sum-template',
+      kind: 'math',
+      title: 'Insert Summation Σ',
+      subtitle: 'Display KaTeX series',
+      insertMarkdown: '$$\\sum_{n=1}^{\\infty} a_n$$',
+    };
+  }
+
+  // 2. Interactive STEM Artifact intents (skip if that exact artifact is already immediately present when scanning bottom)
+  const lines = fullContent.trimEnd().split('\n');
+  const recentTail = lines.slice(-3).join('\n');
   for (const rule of ARTIFACT_RULES) {
-    if (rule.pattern.test(lastLine) && !recentTail.includes(`:::artifact ${rule.id}`)) {
+    const alreadyJustInserted = !activeLine && recentTail.includes(`:::artifact ${rule.id}`);
+    if (rule.pattern.test(targetLine) && !alreadyJustInserted) {
       return {
         id: `artifact-${rule.id}`,
         kind: 'artifact',
@@ -287,7 +329,7 @@ export function detectAmbientIntent(fullContent: string): AmbientIntentSuggestio
 
   // 3. Canonical STEM formula & proof skeleton intents
   for (const rule of SNIPPET_RULES) {
-    if (rule.pattern.test(lastLine) && !fullContent.includes(rule.insertMarkdown.slice(0, 28))) {
+    if (rule.pattern.test(targetLine) && !fullContent.includes(rule.insertMarkdown.slice(0, 28))) {
       return {
         id: rule.id,
         kind: rule.kind,

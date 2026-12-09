@@ -677,7 +677,13 @@ test('stemLectureParser: captures full equations across 5 STEM disciplines with 
   }
 });
 
-test('ambientIntent: skims natural lecture phrasing and materializes labs, sqrt, integrals & proofs', () => {
+test('ambientIntent: skims active cursor line for standalone sqrt, graph, labs, integrals & proofs', () => {
+  const bareSqrt = ambientIntent.detectAmbientIntent('# Note\nSome bottom text', 'sqrt');
+  assert.ok(bareSqrt && bareSqrt.kind === 'math' && bareSqrt.insertMarkdown === '$\\sqrt{x}$');
+
+  const bareGraph = ambientIntent.detectAmbientIntent('# Note\nSome bottom text', 'graph');
+  assert.ok(bareGraph && bareGraph.artifactId === 'plot');
+
   const g = ambientIntent.detectAmbientIntent('# Calc\nLet us graph the function now');
   assert.ok(g && g.artifactId === 'plot');
 
