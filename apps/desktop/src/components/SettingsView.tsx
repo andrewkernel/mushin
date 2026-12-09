@@ -7,10 +7,13 @@ import {
   serializeThemePackage,
 } from '../lib/themeCustomizer';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { computeVaultStats } from '../lib/vaultStats';
 import type { CodexRuntimeInfo } from '../../electron/codexAgent';
 
 export const SettingsView: React.FC = () => {
   const {
+    notes,
+    vaultName,
     themeId,
     setTheme,
     useSerifHeadings,
@@ -114,6 +117,33 @@ export const SettingsView: React.FC = () => {
             Centralized CSS token themes sourced from open-design &amp; recordmee. Zero cloud lock-in.
           </p>
         </div>
+
+        {/* Vault Study Analytics Strip */}
+        {(() => {
+          const vs = computeVaultStats(notes);
+          return (
+            <div className="shell-outer">
+              <div className="flex items-center justify-between px-3.5 py-2 text-[11.5px]">
+                <span className="fw-510 text-[var(--fg)]">{vaultName} — Study Telemetry</span>
+                <span className="mono text-[10.5px] text-[var(--meta)]">~{vs.readingMinutes} min read</span>
+              </div>
+              <div className="shell-inner p-3 grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+                {[
+                  ['Notes', vs.noteCount],
+                  ['Folders', vs.folderCount],
+                  ['Words', vs.wordCount.toLocaleString()],
+                  ['Equations', vs.equationCount],
+                  ['Simulations', vs.artifactCount],
+                ].map(([label, val]) => (
+                  <div key={String(label)} className="p-2 rounded-[6px] border border-[var(--border-soft)] bg-[var(--bg)]">
+                    <div className="mono text-[15px] fw-510 text-[var(--fg)]">{val}</div>
+                    <div className="text-[10.5px] text-[var(--meta)]">{label}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Theme Grid */}
         <section className="space-y-3">

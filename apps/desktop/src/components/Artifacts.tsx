@@ -4,6 +4,7 @@ import { compileMathFn } from '../lib/mathEval';
 import { parseDiagramDsl } from '../lib/diagramParser';
 import { DEFAULT_COMPUTE_SCRIPT, evaluateComputeCell } from '../lib/computeCell';
 import { analyzeMatrix2x2 } from '../lib/matrixMath';
+import { analyzeCalculusFn } from '../lib/calculusMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -1292,6 +1293,165 @@ export const MatrixArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
           <circle cx={e1.x} cy={e1.y} r="3" fill="#10b981" />
           <circle cx={e2.x} cy={e2.y} r="3" fill="#f59e0b" />
         </svg>
+      </div>
+    </div>
+  );
+};
+
+
+export const CalculusArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [expr, setExpr] = useState('sin(x) + 0.25*x');
+  const [x0, setX0] = useState(1.0);
+  const [boundA, setBoundA] = useState(-1.5);
+  const [boundB, setBoundB] = useState(2.5);
+
+  const analysis = useMemo(() => analyzeCalculusFn(expr, x0, boundA, boundB, -6, 6, 120), [expr, x0, boundA, boundB]);
+
+  const { curvePath, shadePath, tangentLine, pointCoords, zeroY } = useMemo(() => {
+    const w = 520;
+    const h = 180;
+    const padX = 26;
+    const padY = 18;
+    const xMin = -6;
+    const xMax = 6;
+    const yVals = analysis.samples.map((p) => p.y);
+    const maxAbsY = Math.max(2, ...yVals.map((v) => Math.abs(v)));
+    const yMin = -maxAbsY * 1.15;
+    const yMax = maxAbsY * 1.15;
+
+    const sx = (x: number) => padX + ((x - xMin) / (xMax - xMin)) * (w - padX * 2);
+    const sy = (y: number) => h - padY - ((y - yMin) / (yMax - yMin)) * (h - padY * 2);
+
+    const curve = analysis.samples.length
+      ? `M ${analysis.samples.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' L ')}`
+      : '';
+
+    const lo = Math.min(boundA, boundB);
+    const hi = Math.max(boundA, boundB);
+    const zY = sy(0);
+    const inBand = analysis.samples.filter((p) => p.x >= lo && p.x <= hi);
+    const shade =
+      inBand.length > 1
+        ? `M ${sx(inBand[0].x).toFixed(1)},${zY.toFixed(1)} L ${inBand
+            .map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`)
+            .join(' L ')} L ${sx(inBand[inBand.length - 1].x).toFixed(1)},${zY.toFixed(1)} Z`
+        : '';
+
+    const tx1 = x0 - 1.4;
+    const tx2 = x0 + 1.4;
+    const ty1 = analysis.fx0 + analysis.slope * (tx1 - x0);
+    const ty2 = analysis.fx0 + analysis.slope * (tx2 - x0);
+
+    return {
+      curvePath: curve,
+      shadePath: shade,
+      tangentLine: Number.isFinite(ty1) && Number.isFinite(ty2)
+        ? { x1: sx(tx1), y1: sy(ty1), x2: sx(tx2), y2: sy(ty2) }
+        : null,
+      pointCoords: Number.isFinite(analysis.fx0) ? { x: sx(x0), y: sy(analysis.fx0) } : null,
+      zeroY: zY,
+    };
+  }, [analysis, x0, boundA, boundB]);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">Calculus Tangent &amp; Integral Lab</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {['sin(x) + 0.25*x', 'x^2 - 2', 'exp(-x^2/2)'].map((preset) => (
+            <button
+              key={preset}
+              onClick={() => setExpr(preset)}
+              className="btn-quiet px-2 py-0.5 rounded text-[10.5px] mono border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+            >
+              {preset}
+            </button>
+          ))}
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-3 space-y-3">
+        <div className="flex items-center gap-2">
+          <span className="mono text-[12px] text-[var(--muted)] shrink-0">f(x) =</span>
+          <input
+            value={expr}
+            onChange={(e) => setExpr(e.target.value)}
+            spellCheck={false}
+            className="flex-1 h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[12.5px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+          />
+        </div>
+
+        <svg viewBox="0 0 520 180" className="w-full h-[180px] rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1="26" y1={zeroY} x2="494" y2={zeroY} stroke="var(--border)" strokeDasharray="3 4" />
+          <line x1="260" y1="18" x2="260" y2="162" stroke="var(--border-soft)" />
+          {shadePath && <path d={shadePath} fill="var(--accent)" fillOpacity="0.22" />}
+          {curvePath && <path d={curvePath} fill="none" stroke="var(--accent)" strokeWidth="2.2" />}
+          {tangentLine && (
+            <line
+              x1={tangentLine.x1}
+              y1={tangentLine.y1}
+              x2={tangentLine.x2}
+              y2={tangentLine.y2}
+              stroke="#10b981"
+              strokeWidth="2"
+              strokeDasharray="4 3"
+            />
+          )}
+          {pointCoords && <circle cx={pointCoords.x} cy={pointCoords.y} r="4.5" fill="#10b981" />}
+        </svg>
+
+        <div className="grid grid-cols-3 gap-2.5 text-[11.5px]">
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Tangent x₀</span>
+              <span className="mono text-[var(--fg)]">{x0.toFixed(1)}</span>
+            </div>
+            <input type="range" min={-5} max={5} step={0.1} value={x0} onChange={(e) => setX0(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Lower a</span>
+              <span className="mono text-[var(--fg)]">{boundA.toFixed(1)}</span>
+            </div>
+            <input type="range" min={-5} max={5} step={0.1} value={boundA} onChange={(e) => setBoundA(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Upper b</span>
+              <span className="mono text-[var(--fg)]">{boundB.toFixed(1)}</span>
+            </div>
+            <input type="range" min={-5} max={5} step={0.1} value={boundB} onChange={(e) => setBoundB(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-soft)] mono text-[11px]">
+          {analysis.ok ? (
+            <>
+              <span className="text-emerald-400 fw-510">
+                f({x0.toFixed(1)}) = {analysis.fx0.toFixed(3)} · f&apos;({x0.toFixed(1)}) = {analysis.slope.toFixed(3)}
+              </span>
+              <span className="text-[var(--accent)] fw-510">
+                ∫[{boundA.toFixed(1)}, {boundB.toFixed(1)}] f(x)dx = {analysis.integral.toFixed(4)}
+              </span>
+            </>
+          ) : (
+            <span className="text-red-400">{analysis.error}</span>
+          )}
+        </div>
       </div>
     </div>
   );

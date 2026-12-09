@@ -43,6 +43,7 @@ import {
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { MathBlock } from './MathText';
 import {
+  CalculusArtifact,
   ComputeCellArtifact,
   DiagramArtifact,
   FourierArtifact,
@@ -134,8 +135,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -148,7 +149,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'compute'
             | 'fourier'
             | 'prob'
-            | 'matrix',
+            | 'matrix'
+            | 'calc',
         },
       });
       i++;
@@ -374,7 +376,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc'].includes(rawKind)
           ? rawKind
           : 'projectile';
         out.push(`:::artifact ${kind}`);
@@ -544,6 +546,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <Table className="w-4 h-4" />,
   },
   {
+    id: 'calc',
+    command: '/calc',
+    title: 'Calculus Tangent & Integral Lab',
+    description: 'Interactive f′(x₀) tangent slope & ∫ f(x)dx Simpson area',
+    keywords: ['calc', 'calculus', 'derivative', 'integral', 'tangent', 'area', 'artifact'],
+    icon: <TrendingUp className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -692,6 +702,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <ProbabilityArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'matrix' ? (
         <MatrixArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'calc' ? (
+        <CalculusArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1506,6 +1518,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'matrix' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'calc': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'calc' } },
             { type: 'paragraph' },
           ])
           .run();

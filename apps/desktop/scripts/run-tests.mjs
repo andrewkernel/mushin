@@ -37,6 +37,8 @@ const matrixMath = await loadTsModule('src/lib/matrixMath.ts');
 const formulaSheet = await loadTsModule('src/lib/formulaSheet.ts');
 const unitConverter = await loadTsModule('src/lib/unitConverter.ts');
 const citations = await loadTsModule('src/lib/citations.ts');
+const calculusMath = await loadTsModule('src/lib/calculusMath.ts');
+const vaultStats = await loadTsModule('src/lib/vaultStats.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -350,4 +352,20 @@ test('citations: formats BibTeX with arXiv eprint and DOI cleanly', () => {
   });
   assert.ok(bib.startsWith('@article{strang2019linear,'));
   assert.ok(bib.includes('doi     = {10.1137/1.9781611975673}'));
+});
+
+test('calculusMath: computes numerical derivative and Simpson definite integral accurately', () => {
+  // f(x) = x^2 -> f'(3) = 6, integral from 0 to 3 = 9
+  const res = calculusMath.analyzeCalculusFn('x^2', 3, 0, 3);
+  assert.equal(res.ok, true);
+  assert.ok(Math.abs(res.fx0 - 9) < 1e-6);
+  assert.ok(Math.abs(res.slope - 6) < 1e-4);
+  assert.ok(Math.abs(res.integral - 9) < 1e-4);
+});
+
+test('vaultStats: aggregates notes, folders, words, equations & artifacts', () => {
+  const s = vaultStats.computeVaultStats(sampleVault.SAMPLE_NOTES);
+  assert.equal(s.noteCount, sampleVault.SAMPLE_NOTES.length);
+  assert.ok(s.wordCount > 100);
+  assert.ok(s.equationCount >= 3);
 });

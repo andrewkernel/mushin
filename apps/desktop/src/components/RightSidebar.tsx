@@ -23,6 +23,7 @@ import {
   UNIT_CATEGORIES,
   type UnitCategory,
 } from '../lib/unitConverter';
+import { formatBibtex, formatInlineCitation } from '../lib/citations';
 import { useStudioStore } from '../lib/studioStore';
 import {
   getCodexBridge,
@@ -156,6 +157,11 @@ export const RightSidebar: React.FC = () => {
   const [unitVal, setUnitVal] = useState('1');
   const [unitFrom, setUnitFrom] = useState('eV');
   const [unitTo, setUnitTo] = useState('J');
+  const [citeOpen, setCiteOpen] = useState(false);
+  const [citeAuthor, setCiteAuthor] = useState('');
+  const [citeTitle, setCiteTitle] = useState('');
+  const [citeYear, setCiteYear] = useState('2026');
+  const [citeId, setCiteId] = useState('');
   const [composerMode, setComposerMode] = useState<'ask' | 'edit'>('ask');
   const [loading, setLoading] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string>('');
@@ -1508,6 +1514,83 @@ export const RightSidebar: React.FC = () => {
                   );
                 })()}
               </div>
+            </div>
+
+            {/* BibTeX & Academic Citation Builder */}
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => setCiteOpen((v) => !v)}
+                className="w-full flex items-center justify-between text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] hover:text-[var(--fg)] fw-510"
+              >
+                <span>BibTeX / Citation Builder</span>
+                <span className="mono">{citeOpen ? '−' : '+'}</span>
+              </button>
+              {citeOpen && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!activeNote || !citeAuthor.trim() || !citeTitle.trim()) return;
+                    const inline = formatInlineCitation({
+                      author: citeAuthor,
+                      title: citeTitle,
+                      year: citeYear || '2026',
+                      identifier: citeId,
+                    });
+                    const bib = formatBibtex({
+                      author: citeAuthor,
+                      title: citeTitle,
+                      year: citeYear || '2026',
+                      identifier: citeId,
+                    });
+                    updateNoteContent(
+                      activeNote.id,
+                      `${activeNote.content.trimEnd()}\n\n> ${inline}\n\n\`\`\`bibtex\n${bib}\n\`\`\``
+                    );
+                    setCiteAuthor('');
+                    setCiteTitle('');
+                    setCiteId('');
+                    setCiteOpen(false);
+                    showToast('Inserted citation & BibTeX block');
+                  }}
+                  className="p-2.5 rounded-[7px] border border-[var(--border-soft)] bg-[var(--surface)] space-y-1.5 text-[11px]"
+                >
+                  <input
+                    value={citeAuthor}
+                    onChange={(e) => setCiteAuthor(e.target.value)}
+                    placeholder="Author (e.g. Gilbert Strang)"
+                    className="w-full h-7 px-2 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                  />
+                  <input
+                    value={citeTitle}
+                    onChange={(e) => setCiteTitle(e.target.value)}
+                    placeholder="Paper / Book Title"
+                    className="w-full h-7 px-2 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      value={citeYear}
+                      onChange={(e) => setCiteYear(e.target.value)}
+                      placeholder="Year"
+                      className="w-16 h-7 px-2 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] mono text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                    />
+                    <input
+                      value={citeId}
+                      onChange={(e) => setCiteId(e.target.value)}
+                      placeholder="DOI or arXiv ID (optional)"
+                      className="flex-1 h-7 px-2 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] mono text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!citeAuthor.trim() || !citeTitle.trim() || !activeNote}
+                    className="btn-tactile w-full h-7 rounded-[5px] text-[11px] fw-510 disabled:opacity-45"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                  >
+                    Insert Citation &amp; BibTeX
+                  </button>
+                </form>
+              )}
             </div>
           </div>
 
