@@ -1,16 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   FileText,
+  Flame,
   GitBranch,
   Maximize2,
   Network,
   Plus,
+  Radar,
   Search,
+  Sparkles,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { THEMES } from '../lib/themes';
+import {
+  computeNodeAura,
+  computeVaultAuraTelemetry,
+  GRAPH_AURA_ORDER,
+  GRAPH_AURA_PRESETS,
+  hexToRgba,
+  type GraphAuraMode,
+} from '../lib/graphAura';
 import {
   buildVaultGraph,
   searchVaultNotes,
@@ -25,16 +37,6 @@ const STARS = Array.from({ length: 78 }, (_, i) => ({
   y: (((Math.sin(i * 78.233) * 43758.5453) % 1) + 1) % 1,
   r: i % 5 === 0 ? 1.35 : 0.75,
 }));
-
-const CLUSTER_PALETTE_DARK = [
-  '#7c8aff',
-  '#38bdf8',
-  '#c084fc',
-  '#34d399',
-  '#fbbf24',
-  '#fb7185',
-  '#a78bfa',
-];
 
 const CLUSTER_PALETTE_LIGHT = [
   '#4338ca',
@@ -108,6 +110,17 @@ export const GraphView: React.FC = () => {
   const graphData = useMemo(() => buildVaultGraph(notes), [notes]);
 
   const [layout, setLayout] = useState<'force' | 'hier'>('force');
+  const [auraMode, setAuraMode] = useState<GraphAuraMode>(() => {
+    try {
+      const saved = localStorage.getItem('mushin.graph.auraMode') as GraphAuraMode | null;
+      if (saved && saved in GRAPH_AURA_PRESETS) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'obsidian';
+  });
+  const [pulseEnabled, setPulseEnabled] = useState(true);
+  const [radarEnabled, setRadarEnabled] = useState(true);
   const [activeCluster, setActiveCluster] = useState<string>('all');
   const [enabledEdgeTypes, setEnabledEdgeTypes] = useState<Record<VaultEdgeType, boolean>>({
     Prerequisite: true,
@@ -169,14 +182,34 @@ export const GraphView: React.FC = () => {
       .catch(() => {});
   }, [notes, vaultPath]);
 
+  const aura = GRAPH_AURA_PRESETS[auraMode];
+
+  const noteLookup = useMemo(
+    () => new Map(notes.map((n) => [n.id, n])),
+    [notes]
+  );
+
+  const vaultTelemetry = useMemo(
+    () => computeVaultAuraTelemetry(notes, graphData.edges.length),
+    [notes, graphData.edges.length]
+  );
+
+  const nodeAuraMap = useMemo(() => {
+    const map = new Map<string, { power: number; words: number; equations: number }>();
+    for (const n of graphData.nodes) {
+      map.set(n.id, computeNodeAura(n, noteLookup));
+    }
+    return map;
+  }, [graphData.nodes, noteLookup]);
+
   const clusterColorMap = useMemo(() => {
-    const palette = theme.light ? CLUSTER_PALETTE_LIGHT : CLUSTER_PALETTE_DARK;
+    const palette = theme.light ? CLUSTER_PALETTE_LIGHT : aura.clusterPalette;
     const map = new Map<string, string>();
     graphData.clusters.forEach((c, idx) => {
       map.set(c.name, palette[idx % palette.length]);
     });
     return map;
-  }, [graphData.clusters, theme.light]);
+  }, [graphData.clusters, theme.light, aura.clusterPalette]);
 
   const visibleEdges = useMemo(
     () => graphData.edges.filter((e) => enabledEdgeTypes[e.type]),
@@ -431,34 +464,104 @@ export const GraphView: React.FC = () => {
       cam.scale += (tgt.scale - cam.scale) * 0.22;
 
       ctx.clearRect(0, 0, w, h);
+      const nowSec = performance.now() * 0.001;
+      const isDark = !theme.light;
 
-      // 1. Background texture (parallax starfield in Cosmic, world-aligned dot grid otherwise)
-      if (theme.cosmic) {
-        ctx.fillStyle = 'rgba(214, 204, 255, 0.30)';
-        for (const s of STARS) {
-          const sx = (((s.x * w + cam.x * 0.18) % w) + w) % w;
-          const sy = (((s.y * h + cam.y * 0.18) % h) + h) % h;
+      // 1. Atmospheric Observatory Backdrop + Concentric Orbital Rings + Radar Sweep
+      if (isDark) {
+        const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.46, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+        bgGrad.addColorStop(0, aura.bgCore);
+        bgGrad.addColorStop(1, aura.bgEdge);
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Ambient deep starfield dust with subtle parallax
+        ctx.fillStyle = hexToRgba(aura.pulse, 0.28);
+        for (let i = 0; i < STARS.length; i++) {
+          const s = STARS[i];
+          const sx = (((s.x * w + cam.x * 0.16) % w) + w) % w;
+          const sy = (((s.y * h + cam.y * 0.16) % h) + h) % h;
+          const twinkle = 0.45 + 0.55 * Math.sin(nowSec * 1.4 + i * 1.7);
+          ctx.globalAlpha = twinkle * 0.35;
           ctx.beginPath();
           ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
           ctx.fill();
         }
-      } else {
-        const spacing = Math.max(16, 28 * cam.scale);
+        ctx.globalAlpha = 1;
+      }
+
+      // Precision world-aligned telemetry dot grid
+      {
+        const spacing = Math.max(18, 32 * cam.scale);
         const offsetX = (((cam.x + w / 2) % spacing) + spacing) % spacing;
         const offsetY = (((cam.y + h / 2) % spacing) + spacing) % spacing;
-        ctx.fillStyle = theme.light ? 'rgba(38, 37, 30, 0.085)' : 'rgba(255, 255, 255, 0.045)';
+        ctx.fillStyle = isDark ? aura.gridColor : 'rgba(38, 37, 30, 0.08)';
         for (let gx = offsetX; gx < w; gx += spacing) {
           for (let gy = offsetY; gy < h; gy += spacing) {
-            ctx.fillRect(gx, gy, 1.1, 1.1);
+            ctx.fillRect(gx, gy, 1.15, 1.15);
           }
         }
+      }
+
+      // Concentric orbital range rings + tactical radar sweep (Global Graph mode)
+      if (radarEnabled && b < 0.65) {
+        const ringAlpha = (1 - b / 0.65) * (isDark ? 1 : 0.45);
+        const cx = w / 2 + cam.x * 0.25;
+        const cy = h / 2 + cam.y * 0.25;
+        const maxR = Math.min(w, h) * 0.44 * Math.max(0.75, Math.min(1.4, cam.scale));
+
+        ctx.save();
+        ctx.globalAlpha = ringAlpha;
+        ctx.strokeStyle = isDark ? aura.ringColor : 'rgba(38, 37, 30, 0.1)';
+        ctx.lineWidth = 1;
+
+        for (const frac of [0.36, 0.68, 1.0]) {
+          ctx.beginPath();
+          ctx.setLineDash(frac === 0.68 ? [4, 6] : []);
+          ctx.arc(cx, cy, maxR * frac, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        // Crosshair axis lines
+        ctx.beginPath();
+        ctx.moveTo(cx - maxR * 1.08, cy);
+        ctx.lineTo(cx + maxR * 1.08, cy);
+        ctx.moveTo(cx, cy - maxR * 1.08);
+        ctx.lineTo(cx, cy + maxR * 1.08);
+        ctx.stroke();
+
+        // Subtle rotating telemetry radar sweep cone
+        if (pulseEnabled && isDark) {
+          const sweepAngle = (nowSec * 0.28) % (Math.PI * 2);
+          const sweepSpan = 0.42;
+          const sweepGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR);
+          sweepGrad.addColorStop(0, hexToRgba(aura.primary, 0.01));
+          sweepGrad.addColorStop(0.7, hexToRgba(aura.primary, 0.065));
+          sweepGrad.addColorStop(1, hexToRgba(aura.primary, 0.0));
+          ctx.fillStyle = sweepGrad;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, maxR, sweepAngle - sweepSpan, sweepAngle);
+          ctx.closePath();
+          ctx.fill();
+
+          // Leading edge laser beam
+          ctx.strokeStyle = hexToRgba(aura.primary, 0.24);
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + Math.cos(sweepAngle) * maxR, cy + Math.sin(sweepAngle) * maxR);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
 
       // 2. Subtle Mind Map vertical hierarchy column guides
       if (b > 0.25 && graphData.nodes.length > 1) {
         ctx.save();
-        ctx.globalAlpha = (b - 0.25) * 0.14;
-        ctx.strokeStyle = theme.light ? 'rgba(38,37,30,0.4)' : 'rgba(255,255,255,0.28)';
+        ctx.globalAlpha = (b - 0.25) * 0.16;
+        ctx.strokeStyle = isDark ? hexToRgba(aura.primary, 0.55) : 'rgba(38,37,30,0.4)';
         ctx.setLineDash([3, 6]);
         ctx.lineWidth = 1;
         const guideXs = [0.12, 0.373, 0.626, 0.88];
@@ -478,6 +581,56 @@ export const GraphView: React.FC = () => {
         pos[n.id] = nodeScreenPos(n, w, h, b, cam);
       }
 
+      // 3b. Cluster Nebula Aura Fields & Sector Telemetry Labels (Global Graph mode)
+      if (b < 0.45 && graphData.clusters.length > 0) {
+        const clusterBuckets = new Map<string, Array<{ x: number; y: number }>>();
+        for (const n of graphData.nodes) {
+          const p = pos[n.id];
+          if (!p) continue;
+          const arr = clusterBuckets.get(n.cluster) ?? [];
+          arr.push(p);
+          clusterBuckets.set(n.cluster, arr);
+        }
+        let sectorIdx = 1;
+        for (const [clusterName, pts] of clusterBuckets.entries()) {
+          if (pts.length === 0) continue;
+          const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
+          const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+          let maxDist = 52;
+          for (const p of pts) {
+            maxDist = Math.max(maxDist, Math.hypot(p.x - cx, p.y - cy) + 42);
+          }
+          const nebRadius = Math.min(240, maxDist);
+          const cColor = clusterColorMap.get(clusterName) || aura.primary;
+          const dimmedCluster = activeCluster !== 'all' && activeCluster !== clusterName;
+
+          ctx.save();
+          ctx.globalAlpha = (1 - b / 0.45) * (dimmedCluster ? 0.18 : 1);
+          const nebGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, nebRadius);
+          nebGrad.addColorStop(0, hexToRgba(cColor, isDark ? 0.12 : 0.07));
+          nebGrad.addColorStop(0.6, hexToRgba(cColor, isDark ? 0.04 : 0.02));
+          nebGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = nebGrad;
+          ctx.beginPath();
+          ctx.arc(cx, cy, nebRadius, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (pts.length >= 2 && cam.scale >= 0.65) {
+            ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+            ctx.fillStyle = hexToRgba(cColor, isDark ? 0.5 : 0.6);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(
+              `SECTOR 0${sectorIdx} // ${clusterName.toUpperCase()}`,
+              cx,
+              cy - Math.min(110, nebRadius * 0.56)
+            );
+          }
+          ctx.restore();
+          sectorIdx++;
+        }
+      }
+
       const focusId = hoveredId || selectedNode?.id || null;
       const connected = new Set<string>(focusId ? [focusId] : []);
       for (const e of visibleEdges) {
@@ -485,10 +638,11 @@ export const GraphView: React.FC = () => {
         if (focusId && e.to === focusId) connected.add(e.from);
       }
 
-      // 4. Draw edges
+      // 4. Draw Luminous Synaptic Edges + Animated Energy Packets
       const focusedEdgeLabels: Array<{ x: number; y: number; text: string; color: string }> = [];
 
-      for (const e of visibleEdges) {
+      for (let edgeIdx = 0; edgeIdx < visibleEdges.length; edgeIdx++) {
+        const e = visibleEdges[edgeIdx];
         const pA = pos[e.from];
         const pB = pos[e.to];
         if (!pA || !pB) continue;
@@ -506,45 +660,92 @@ export const GraphView: React.FC = () => {
 
         const hot = Boolean(focusId && (e.from === focusId || e.to === focusId));
         const style = EDGE_STYLE[e.type];
-        const edgeColor = theme.light ? style.lightColor : style.darkColor;
+        const edgeColor = isDark
+          ? hot
+            ? aura.primary
+            : style.darkColor
+          : style.lightColor;
 
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(pA.x, pA.y);
+        const cx = (pA.x + pB.x) / 2;
+        const cp1x = pA.x + (cx - pA.x) * b;
+        const cp2x = pB.x + (cx - pB.x) * b;
+
+        const traceEdgePath = () => {
+          ctx.beginPath();
+          ctx.moveTo(pA.x, pA.y);
+          if (b > 0.2) {
+            ctx.bezierCurveTo(cp1x, pA.y, cp2x, pB.y, pB.x, pB.y);
+          } else {
+            ctx.lineTo(pB.x, pB.y);
+          }
+        };
 
         let midX = (pA.x + pB.x) / 2;
         let midY = (pA.y + pB.y) / 2;
-
         if (b > 0.2) {
-          const cx = (pA.x + pB.x) / 2;
-          const cp1x = pA.x + (cx - pA.x) * b;
-          const cp2x = pB.x + (cx - pB.x) * b;
-          ctx.bezierCurveTo(cp1x, pA.y, cp2x, pB.y, pB.x, pB.y);
-          // Evaluate cubic bezier at t=0.5
           midX = 0.125 * pA.x + 0.375 * cp1x + 0.375 * cp2x + 0.125 * pB.x;
           midY = 0.125 * pA.y + 0.375 * pA.y + 0.375 * pB.y + 0.125 * pB.y;
-        } else {
-          ctx.lineTo(pB.x, pB.y);
         }
 
+        // Outer neon aura bloom for focused synaptic edges
+        if (hot && inCluster && matchesSearch && isDark) {
+          ctx.save();
+          traceEdgePath();
+          ctx.strokeStyle = edgeColor;
+          ctx.globalAlpha = 0.22;
+          ctx.lineWidth = 5.5;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Core filament
+        ctx.save();
+        traceEdgePath();
         if (style.dash.length > 0) {
           ctx.setLineDash(style.dash);
         }
-
         ctx.strokeStyle = hot
           ? edgeColor
-          : theme.light
-            ? 'rgba(38, 37, 30, 0.18)'
-            : 'rgba(255, 255, 255, 0.12)';
-        const baseAlpha = !inCluster || !matchesSearch ? 0.08 : hot ? 0.9 : 0.6;
+          : isDark
+            ? hexToRgba(aura.primary, 0.24)
+            : 'rgba(38, 37, 30, 0.18)';
+        const baseAlpha = !inCluster || !matchesSearch ? 0.06 : hot ? 0.94 : 0.55;
         ctx.globalAlpha = baseAlpha;
-        ctx.lineWidth = hot ? 1.65 : 1;
+        ctx.lineWidth = hot ? 1.85 : 1.05;
         ctx.stroke();
         ctx.restore();
 
+        // Live animated energy pulse packet traveling along edge
+        if (pulseEnabled && inCluster && matchesSearch && (hot || edgeIdx % 2 === 0)) {
+          const speed = hot ? 0.55 : 0.22;
+          const t = (nowSec * speed + edgeIdx * 0.37) % 1;
+          let px: number;
+          let py: number;
+          if (b > 0.2) {
+            const mt = 1 - t;
+            px = mt * mt * mt * pA.x + 3 * mt * mt * t * cp1x + 3 * mt * t * t * cp2x + t * t * t * pB.x;
+            py = mt * mt * mt * pA.y + 3 * mt * mt * t * pA.y + 3 * mt * t * t * pB.y + t * t * t * pB.y;
+          } else {
+            px = pA.x + (pB.x - pA.x) * t;
+            py = pA.y + (pB.y - pA.y) * t;
+          }
+
+          ctx.save();
+          const pktR = hot ? 4.5 : 2.6;
+          const pktGrad = ctx.createRadialGradient(px, py, 0.4, px, py, pktR);
+          pktGrad.addColorStop(0, isDark ? aura.pulse : edgeColor);
+          pktGrad.addColorStop(0.5, hexToRgba(edgeColor, hot ? 0.75 : 0.4));
+          pktGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = pktGrad;
+          ctx.beginPath();
+          ctx.arc(px, py, pktR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
         if (hot && inCluster && matchesSearch) {
           const targetR = nodeB.r * Math.min(1.4, Math.max(0.85, cam.scale));
-          drawArrowHead(pA.x, pA.y, pB.x, pB.y, targetR, edgeColor, 0.9);
+          drawArrowHead(pA.x, pA.y, pB.x, pB.y, targetR, edgeColor, 0.92);
           focusedEdgeLabels.push({ x: midX, y: midY, text: style.short, color: edgeColor });
         }
       }
@@ -575,11 +776,10 @@ export const GraphView: React.FC = () => {
         ctx.restore();
       }
 
-      // 6. Draw nodes
+      // 6. Draw High-Aura Nodes (Work-Weighted Bloom + Rotating Mastery Ring + Specular Core)
       for (const n of graphData.nodes) {
         const p = pos[n.id];
         if (!p) continue;
-        // Skip off-screen nodes
         if (p.x < -80 || p.x > w + 80 || p.y < -80 || p.y > h + 80) continue;
 
         const inCluster = activeCluster === 'all' || n.cluster === activeCluster;
@@ -588,46 +788,90 @@ export const GraphView: React.FC = () => {
         const isHover = hoveredId === n.id;
         const isActiveNote = Boolean(n.noteId && n.noteId === activeNoteId);
         const isNear = connected.has(n.id);
-        const clusterColor = clusterColorMap.get(n.cluster) || theme.tokens.accent;
+        const clusterColor = clusterColorMap.get(n.cluster) || aura.primary;
+        const nAura = nodeAuraMap.get(n.id) ?? { power: 30, words: 0, equations: 0 };
+        const isHub = nAura.power >= 55 || n.degree >= 4;
 
         const dimmed = !inCluster || !matchesSearch;
-        const alpha = dimmed ? 0.14 : isSel || isHover ? 1 : isNear ? 0.94 : 0.45;
-        const radius = n.r * Math.min(1.45, Math.max(0.8, Math.pow(cam.scale, 0.55)));
+        const focusShadow = Boolean(focusId && !isNear && !isSel && !isHover);
+        const alpha = dimmed ? 0.12 : isSel || isHover ? 1 : isNear ? 0.96 : focusShadow ? 0.34 : 0.78;
+        const baseR = n.r * Math.min(1.5, Math.max(0.82, Math.pow(cam.scale, 0.55)));
+        const radius = baseR + (isHub ? 1.2 : 0);
 
-        // Outer selection or hover halo
-        if (isSel || isHover || isActiveNote) {
+        // Multi-layer Radial Aura Halo (scales with node work/aura power)
+        if (!dimmed && (isSel || isHover || isActiveNote || isHub || isNear)) {
+          const breathe = pulseEnabled ? 1 + 0.08 * Math.sin(nowSec * 2.2 + n.r) : 1;
+          const haloRadius = radius * (isSel || isHover ? 3.8 : isHub ? 3.1 : 2.3) * breathe;
+          const haloColor = isSel ? aura.primary : clusterColor;
           ctx.save();
+          const haloGrad = ctx.createRadialGradient(p.x, p.y, radius * 0.4, p.x, p.y, haloRadius);
+          haloGrad.addColorStop(0, hexToRgba(haloColor, isSel || isHover ? 0.42 : isHub ? 0.24 : 0.16));
+          haloGrad.addColorStop(0.55, hexToRgba(haloColor, isSel || isHover ? 0.12 : 0.05));
+          haloGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = haloGrad;
+          ctx.globalAlpha = focusShadow ? 0.3 : 1;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, radius + (isSel ? 5.5 : 4), 0, Math.PI * 2);
-          ctx.strokeStyle = isSel ? theme.tokens.accent : clusterColor;
-          ctx.globalAlpha = dimmed ? 0.1 : isSel ? 0.62 : 0.34;
-          ctx.lineWidth = isSel ? 1.5 : 1.1;
+          ctx.arc(p.x, p.y, haloRadius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Rotating Technical Mastery Orbit Ring (Selected, Hover, Active Note, or High-Aura Hub)
+        if (!dimmed && (isSel || isHover || isActiveNote || (isHub && !focusShadow))) {
+          ctx.save();
+          const ringR = radius + (isSel ? 6.5 : 4.8);
+          const rot = pulseEnabled ? nowSec * (isSel ? 0.65 : 0.28) : 0;
+          ctx.translate(p.x, p.y);
+          ctx.rotate(rot);
+          ctx.strokeStyle = isSel ? aura.primary : clusterColor;
+          ctx.globalAlpha = isSel ? 0.82 : isHover ? 0.65 : 0.36;
+          ctx.lineWidth = isSel ? 1.45 : 1.0;
+          ctx.setLineDash(isSel ? [6, 4] : [3, 5]);
+          ctx.beginPath();
+          ctx.arc(0, 0, ringR, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
 
-        // Node body (solid for vault notes, ringed for linked/extracted concepts)
+        // Specular Node Core
         ctx.save();
         ctx.globalAlpha = alpha;
+        const drawR = isSel ? radius + 1.1 : radius;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, isSel ? radius + 0.8 : radius, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, drawR, 0, Math.PI * 2);
 
         if (n.kind === 'note') {
-          ctx.fillStyle = isSel ? theme.tokens.accent : isNear ? clusterColor : theme.tokens.muted;
+          const coreColor = isSel ? aura.primary : isNear || isHub ? clusterColor : theme.tokens.muted;
+          if (isDark) {
+            const coreGrad = ctx.createRadialGradient(
+              p.x - drawR * 0.28,
+              p.y - drawR * 0.28,
+              drawR * 0.1,
+              p.x,
+              p.y,
+              drawR
+            );
+            coreGrad.addColorStop(0, isSel || isHover ? aura.pulse : '#ffffff');
+            coreGrad.addColorStop(0.42, coreColor);
+            coreGrad.addColorStop(1, hexToRgba(coreColor, 0.72));
+            ctx.fillStyle = coreGrad;
+          } else {
+            ctx.fillStyle = coreColor;
+          }
           ctx.fill();
-          ctx.strokeStyle = theme.tokens.bg;
-          ctx.lineWidth = 1.25;
+          ctx.strokeStyle = isSel ? aura.pulse : isDark ? 'rgba(255,255,255,0.28)' : theme.tokens.bg;
+          ctx.lineWidth = isSel ? 1.4 : 1.0;
           ctx.stroke();
         } else {
-          ctx.fillStyle = theme.tokens.surface;
+          ctx.fillStyle = isDark ? aura.bgEdge : theme.tokens.surface;
           ctx.fill();
-          ctx.strokeStyle = isSel ? theme.tokens.accent : isNear ? clusterColor : theme.tokens.muted;
-          ctx.lineWidth = 1.65;
+          ctx.strokeStyle = isSel ? aura.primary : isNear ? clusterColor : theme.tokens.muted;
+          ctx.lineWidth = 1.7;
           ctx.stroke();
         }
         ctx.restore();
 
-        // Label (always crisp on hover/select/zoom, decluttered when very zoomed out)
+        // Crisp Label with subtle dark pill backing on hover/select
         const showLabel =
           isSel ||
           isHover ||
@@ -637,13 +881,33 @@ export const GraphView: React.FC = () => {
 
         if (showLabel) {
           ctx.save();
-          const fontSize = isSel || isHover ? 12 : 11;
-          ctx.font = `${isSel || isHover ? '510' : '400'} ${fontSize}px Inter, -apple-system, sans-serif`;
-          ctx.fillStyle = isSel || isHover ? theme.tokens.fg : isNear ? theme.tokens.fg2 : theme.tokens.muted;
-          ctx.globalAlpha = dimmed ? 0.14 : isSel || isHover ? 1 : isNear ? 0.9 : 0.55;
+          const fontSize = isSel || isHover ? 12 : 10.8;
+          ctx.font = `${isSel || isHover ? '600' : '450'} ${fontSize}px Inter, -apple-system, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
-          ctx.fillText(n.short, p.x, p.y + radius + 6);
+          const ly = p.y + radius + (isSel ? 9 : 6.5);
+
+          if ((isSel || isHover) && isDark) {
+            const tw = ctx.measureText(n.short).width;
+            ctx.fillStyle = 'rgba(5, 6, 10, 0.82)';
+            ctx.beginPath();
+            ctx.roundRect(p.x - tw / 2 - 6, ly - 2, tw + 12, fontSize + 5, 4);
+            ctx.fill();
+            ctx.strokeStyle = hexToRgba(aura.primary, 0.45);
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+          }
+
+          ctx.fillStyle =
+            isSel || isHover
+              ? isDark
+                ? '#ffffff'
+                : theme.tokens.fg
+              : isNear
+                ? theme.tokens.fg2
+                : theme.tokens.muted;
+          ctx.globalAlpha = dimmed ? 0.12 : isSel || isHover ? 1 : isNear ? 0.92 : focusShadow ? 0.35 : 0.65;
+          ctx.fillText(n.short, p.x, ly);
           ctx.restore();
         }
       }
@@ -658,6 +922,9 @@ export const GraphView: React.FC = () => {
     };
   }, [
     layout,
+    aura,
+    pulseEnabled,
+    radarEnabled,
     activeCluster,
     hoveredId,
     selectedNode,
@@ -666,6 +933,7 @@ export const GraphView: React.FC = () => {
     graphData,
     visibleEdges,
     clusterColorMap,
+    nodeAuraMap,
     matchedNodeIds,
     nodeScreenPos,
   ]);
@@ -892,8 +1160,37 @@ export const GraphView: React.FC = () => {
         </div>
       )}
 
-      {/* Bottom-Left Layout Switcher + Live Graph Telemetry */}
-      <div className="absolute bottom-3.5 left-3.5 z-10 flex items-center gap-1 p-1 rounded-[7px] border border-[var(--border)] bg-[var(--rail)] text-[11.5px]">
+      {/* Top-Right Vault Aura & Grind Rank Telemetry HUD */}
+      <div
+        className="absolute top-[52px] right-3 z-10 w-[210px] rounded-[8px] border bg-[var(--rail)]/88 backdrop-blur-md px-3 py-2 space-y-1.5 shadow-lg pointer-events-auto"
+        style={{ borderColor: hexToRgba(aura.primary, 0.35) }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.09em] mono fw-510" style={{ color: aura.primary }}>
+            <Flame className="w-3 h-3" />
+            {vaultTelemetry.rank}
+          </span>
+          <span className="mono text-[11px] fw-510 text-[var(--fg)]">
+            {vaultTelemetry.auraScore.toLocaleString()} AURA
+          </span>
+        </div>
+        <div className="h-1 w-full rounded-full bg-[var(--border-soft)] overflow-hidden">
+          <div
+            className="h-full rounded-full transition-all duration-300"
+            style={{
+              width: `${vaultTelemetry.progressPct}%`,
+              background: `linear-gradient(90deg, ${aura.primary}, ${aura.secondary})`,
+            }}
+          />
+        </div>
+        <div className="flex items-center justify-between mono text-[9.5px] text-[var(--meta)]">
+          <span>{vaultTelemetry.totalEquations} eqs · {vaultTelemetry.totalWords}w</span>
+          <span>{vaultTelemetry.synapseDensity} syn/note</span>
+        </div>
+      </div>
+
+      {/* Bottom-Left Layout Switcher + Aura Mode Selector + Telemetry */}
+      <div className="absolute bottom-3.5 left-3.5 z-10 flex flex-wrap items-center gap-1 p-1 rounded-[8px] border border-[var(--border)] bg-[var(--rail)]/92 backdrop-blur-md text-[11.5px] shadow-lg">
         <button
           onClick={() => setLayout('force')}
           className={`btn-quiet px-2.5 py-1 rounded-[5px] fw-510 flex items-center gap-1.5 ${
@@ -916,16 +1213,82 @@ export const GraphView: React.FC = () => {
           <GitBranch className="w-3.5 h-3.5" />
           <span>Mind Map</span>
         </button>
-        <div className="w-px h-3.5 bg-[var(--border)] mx-1" />
-        <span className="mono text-[11px] text-[var(--meta)] px-1.5">
-          {noteCount} notes · {conceptCount} concepts · {visibleEdges.length} links
+        <div className="w-px h-3.5 bg-[var(--border)] mx-0.5" />
+        {/* Aura Visual Mode Switcher */}
+        <div className="flex items-center gap-0.5">
+          {GRAPH_AURA_ORDER.map((m) => {
+            const preset = GRAPH_AURA_PRESETS[m];
+            const active = auraMode === m;
+            return (
+              <button
+                key={m}
+                type="button"
+                title={`${preset.label} — ${preset.tagline}`}
+                onClick={() => {
+                  setAuraMode(m);
+                  try {
+                    localStorage.setItem('mushin.graph.auraMode', m);
+                  } catch {
+                    // ignore
+                  }
+                  showToast(`Graph Aura → ${preset.label}`);
+                }}
+                className={`btn-quiet px-2 py-1 rounded-[5px] text-[10.5px] flex items-center gap-1 cursor-pointer ${
+                  active
+                    ? 'bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                    : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: preset.primary,
+                    boxShadow: active ? `0 0 8px ${preset.primary}` : undefined,
+                  }}
+                />
+                <span className="hidden xl:inline">{preset.label.split(' ')[0]}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="w-px h-3.5 bg-[var(--border)] mx-0.5" />
+        <button
+          type="button"
+          onClick={() => setPulseEnabled((v) => !v)}
+          title="Toggle live synaptic energy pulses"
+          className={`btn-quiet px-2 py-1 rounded-[5px] text-[10.5px] flex items-center gap-1 cursor-pointer ${
+            pulseEnabled ? 'text-[var(--fg)] bg-[var(--surface-elevated)]' : 'text-[var(--meta)]'
+          }`}
+        >
+          <Activity className="w-3 h-3" style={{ color: pulseEnabled ? aura.primary : undefined }} />
+          <span>Pulse</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setRadarEnabled((v) => !v)}
+          title="Toggle orbital telemetry radar rings"
+          className={`btn-quiet px-2 py-1 rounded-[5px] text-[10.5px] flex items-center gap-1 cursor-pointer ${
+            radarEnabled ? 'text-[var(--fg)] bg-[var(--surface-elevated)]' : 'text-[var(--meta)]'
+          }`}
+        >
+          <Radar className="w-3 h-3" style={{ color: radarEnabled ? aura.primary : undefined }} />
+          <span>Radar</span>
+        </button>
+        <div className="w-px h-3.5 bg-[var(--border)] mx-0.5" />
+        <span className="mono text-[10.5px] text-[var(--meta)] px-1">
+          {noteCount}n · {conceptCount}c · {visibleEdges.length}e
         </span>
       </div>
 
       {/* Bottom-Right Live Node Preview HUD + Pan/Zoom Controls */}
       <div className="absolute bottom-3.5 right-3.5 z-10 flex flex-col items-end gap-2 pointer-events-none">
-        {activeInspectNode && (
-          <div className="pointer-events-auto w-[256px] rounded-[9px] border border-[var(--border)] bg-[var(--rail)]/95 backdrop-blur-sm p-2.5 space-y-1.5 shadow-lg">
+        {activeInspectNode && (() => {
+          const nAura = nodeAuraMap.get(activeInspectNode.id) ?? { power: 25, words: 0, equations: 0 };
+          return (
+          <div
+            className="pointer-events-auto w-[264px] rounded-[9px] border bg-[var(--rail)]/92 backdrop-blur-md p-2.5 space-y-2 shadow-xl"
+            style={{ borderColor: hexToRgba(aura.primary, 0.35) }}
+          >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -933,7 +1296,8 @@ export const GraphView: React.FC = () => {
                     className="w-2 h-2 rounded-full shrink-0"
                     style={{
                       backgroundColor:
-                        clusterColorMap.get(activeInspectNode.cluster) || 'var(--accent)',
+                        clusterColorMap.get(activeInspectNode.cluster) || aura.primary,
+                      boxShadow: `0 0 8px ${clusterColorMap.get(activeInspectNode.cluster) || aura.primary}`,
                     }}
                   />
                   <span className="text-[10px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510 truncate">
@@ -974,16 +1338,37 @@ export const GraphView: React.FC = () => {
               </div>
             )}
 
-            <div className="flex items-center justify-between text-[10.5px] text-[var(--meta)]">
-              <span>{activeInspectNode.degree} connections</span>
+            {/* Node Aura Power Bar */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between mono text-[9.5px] text-[var(--meta)]">
+                <span className="flex items-center gap-1">
+                  <Sparkles className="w-2.5 h-2.5" style={{ color: aura.primary }} />
+                  NODE AURA
+                </span>
+                <span className="text-[var(--fg)]">{nAura.power}%</span>
+              </div>
+              <div className="h-1 w-full rounded-full bg-[var(--border-soft)] overflow-hidden">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${nAura.power}%`,
+                    background: `linear-gradient(90deg, ${aura.primary}, ${aura.secondary})`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-[10.5px] text-[var(--meta)] mono">
+              <span>{activeInspectNode.degree} links · {nAura.equations} eqs</span>
               <span>
                 {activeInspectNode.noteId
-                  ? 'Double-click to open'
-                  : 'Double-click to create'}
+                  ? '2× click open'
+                  : '2× click create'}
               </span>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Zoom & Fit Controls */}
         <div className="pointer-events-auto flex items-center gap-0.5 p-1 rounded-[7px] border border-[var(--border)] bg-[var(--rail)] text-[11px]">

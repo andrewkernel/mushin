@@ -59,6 +59,7 @@ const vaultHealth = await loadTsModule('src/lib/vaultHealth.ts');
 const stemConstants = await loadTsModule('src/lib/stemConstants.ts');
 const mathSymbols = await loadTsModule('src/lib/mathSymbols.ts');
 const noteTemplates = await loadTsModule('src/lib/noteTemplates.ts');
+const graphAura = await loadTsModule('src/lib/graphAura.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -617,4 +618,13 @@ test('expanded STEM libraries: 13 themes, 24 constants, 60+ symbols, 12 template
   assert.ok(mathSymbols.QUICK_MATH_SYMBOLS.length >= 60);
   assert.ok(noteTemplates.STEM_NOTE_TEMPLATES.length >= 12);
   assert.ok(Object.keys(unitConverter.UNIT_CATEGORIES).length >= 12);
+});
+
+test('graphAura: computes Vault Aura score, Grind rank tiers, and work-weighted Node Aura', () => {
+  assert.equal(graphAura.GRAPH_AURA_ORDER.length, 4);
+  const tel = graphAura.computeVaultAuraTelemetry(sampleVault.SAMPLE_NOTES, 12);
+  assert.ok(tel.auraScore > 300);
+  assert.ok(['GRINDER', 'SCHOLAR', 'ARCHITECT', 'POLYMATH', 'APEX'].includes(tel.rank));
+  assert.ok(tel.progressPct >= 4 && tel.progressPct <= 100);
+  assert.equal(graphAura.hexToRgba('#818cf8', 0.5), 'rgba(129, 140, 248, 0.5)');
 });
