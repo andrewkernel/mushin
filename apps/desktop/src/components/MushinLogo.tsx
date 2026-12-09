@@ -5,6 +5,9 @@ interface MushinLogoProps {
   className?: string;
 }
 
+/**
+ * Architectural monochrome Mushin "M" mark — inspired by Swiss-grid minimalism.
+ */
 export const MushinLogo: React.FC<MushinLogoProps> = ({ size = 18, className = '' }) => (
   <svg
     width={size}
@@ -15,13 +18,10 @@ export const MushinLogo: React.FC<MushinLogoProps> = ({ size = 18, className = '
     className={className}
     aria-hidden="true"
   >
+    {/* Left & right architectural pillars + sculpted precision V-bridge */}
     <path
-      d="M23.5 9.8A10 10 0 1 0 24.8 20.4"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
+      d="M4.5 25V7H10.1L16 16.4L21.9 7H27.5V25H22.3V14.7L17.6 22.1H14.4L9.7 14.7V25H4.5Z"
+      fill="currentColor"
     />
-    <circle cx="16" cy="16" r="2.6" fill="currentColor" />
-    <circle cx="25.2" cy="15.2" r="1.7" fill="var(--accent)" />
   </svg>
 );
