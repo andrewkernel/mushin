@@ -45,6 +45,7 @@ import {
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { MathBlock } from './MathText';
 import {
+  BioArtifact,
   BodeArtifact,
   CalculusArtifact,
   ChemArtifact,
@@ -154,7 +155,7 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
     }
 
     // 1. Embedded Interactive Artifact directive: :::artifact <kind> [optional expr]
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats|ode|thermo|bode)(?:\s+(.+))?$/i);
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats|ode|thermo|bode|dna)(?:\s+(.+))?$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -184,7 +185,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'stats'
             | 'ode'
             | 'thermo'
-            | 'bode',
+            | 'bode'
+            | 'dna',
           artifactExpr: (artifactMatch[2] ?? '').trim(),
         },
       });
@@ -468,7 +470,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats', 'ode', 'thermo', 'bode'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats', 'ode', 'thermo', 'bode', 'dna'].includes(rawKind)
           ? rawKind
           : 'projectile';
         const rawExpr = String(block.attrs?.artifactExpr ?? '').trim();
@@ -804,6 +806,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <SlidersHorizontal className="w-4 h-4" />,
   },
   {
+    id: 'dna',
+    command: '/dna',
+    title: 'DNA → mRNA → Protein Lab',
+    description: 'Reverse complement, 64-codon translation, GC% & melting temp Tm',
+    keywords: ['dna', 'rna', 'mrna', 'codon', 'protein', 'bio', 'genetics', 'gc', 'artifact'],
+    icon: <Sparkles className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -987,6 +997,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <ThermoArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'bode' ? (
         <BodeArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'dna' ? (
+        <BioArtifact initialExpr={rawExpr || undefined} onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -2452,6 +2464,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'bode' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'dna': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'dna' } },
             { type: 'paragraph' },
           ])
           .run();

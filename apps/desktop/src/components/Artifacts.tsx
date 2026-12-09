@@ -37,6 +37,7 @@ import {
 } from '../lib/odeMath';
 import { computeThermoAnalysis, VDW_GASES, type VanDerWaalsGas } from '../lib/thermoMath';
 import { computeBodeResponse, type BodeFilterKind } from '../lib/bodeMath';
+import { analyzeDnaSequence, DEFAULT_DNA_SEQUENCE } from '../lib/bioMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -3370,6 +3371,101 @@ export const BodeArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
             />
           </label>
         </div>
+      </div>
+    </div>
+  );
+};
+
+export const BioArtifact: React.FC<ArtifactProps> = ({ onExport, initialExpr }) => {
+  const [seq, setSeq] = useState(initialExpr || DEFAULT_DNA_SEQUENCE);
+  const analysis = useMemo(() => analyzeDnaSequence(seq), [seq]);
+
+  return (
+    <div className="shell-outer">
+      <div className="shell-inner p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] uppercase tracking-[0.06em] fw-510 text-[var(--fg)]">
+              Molecular Biology DNA → mRNA → Protein Lab
+            </span>
+          </div>
+          {onExport && (
+            <button
+              type="button"
+              onClick={onExport}
+              className="btn-quiet text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="mono text-[11px] text-[var(--meta)] shrink-0">5&apos;→3&apos; DNA</span>
+          <input
+            type="text"
+            value={seq}
+            onChange={(e) => setSeq(e.target.value)}
+            placeholder="Enter DNA/RNA sequence (e.g. ATGGCCATTGTA...)"
+            className="flex-1 h-7 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12px] mono uppercase text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+          />
+        </div>
+
+        {analysis ? (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mono text-[11px]">
+              <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+                <div className="text-[9.5px] text-[var(--meta)]">LENGTH</div>
+                <div className="text-[var(--fg)] fw-510">{analysis.lengthBp} bp ({analysis.codons.length} aa)</div>
+              </div>
+              <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+                <div className="text-[9.5px] text-[var(--meta)]">GC CONTENT</div>
+                <div className="text-[var(--accent)] fw-510">{analysis.gcPercent.toFixed(1)}%</div>
+              </div>
+              <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+                <div className="text-[9.5px] text-[var(--meta)]">MELTING Tₘ</div>
+                <div className="text-[var(--fg)] fw-510">{analysis.meltingTempC.toFixed(1)} °C</div>
+              </div>
+              <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+                <div className="text-[9.5px] text-[var(--meta)]">A / T / C / G</div>
+                <div className="text-[var(--fg)] fw-510">
+                  {analysis.counts.A}/{analysis.counts.T}/{analysis.counts.C}/{analysis.counts.G}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-[11.5px] mono bg-[var(--bg)] border border-[var(--border-soft)] rounded-[8px] p-2.5 overflow-x-auto">
+              <div>
+                <span className="text-[var(--meta)] mr-2">3&apos;→5&apos; RevComp:</span>
+                <span className="text-[var(--fg-2)] break-all">{analysis.reverseComplement}</span>
+              </div>
+              <div>
+                <span className="text-[var(--meta)] mr-2">5&apos;→3&apos; mRNA:   </span>
+                <span className="text-[var(--fg)] break-all">{analysis.mrna}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {analysis.codons.map((c, idx) => (
+                <div
+                  key={`${c.codon}-${idx}`}
+                  className={`px-2 py-1 rounded-[6px] border text-center mono text-[10.5px] ${
+                    c.isStart
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : c.isStop
+                        ? 'border-red-500/40 bg-red-500/15 text-red-300'
+                        : 'border-[var(--border-soft)] bg-[var(--bg)] text-[var(--fg-2)]'
+                  }`}
+                >
+                  <div className="text-[9.5px] opacity-75">{c.codon}</div>
+                  <div className="fw-510">{c.aa3}</div>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="text-[11.5px] text-[var(--muted)]">Enter at least 3 valid nucleotides (A, T, C, G, U).</div>
+        )}
       </div>
     </div>
   );

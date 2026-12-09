@@ -72,6 +72,7 @@ const odeMath = await loadTsModule('src/lib/odeMath.ts');
 const formulaIndex = await loadTsModule('src/lib/formulaIndex.ts');
 const thermoMath = await loadTsModule('src/lib/thermoMath.ts');
 const bodeMath = await loadTsModule('src/lib/bodeMath.ts');
+const bioMath = await loadTsModule('src/lib/bioMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -1003,4 +1004,18 @@ test('citations: extracts deduplicated arXiv IDs, DOIs, and [@keys] into BibTeX 
   assert.ok(bib.includes('2301.07041'));
   assert.ok(bib.includes('10.1038/s41586-020-2649-2'));
   assert.ok(bib.includes('@misc{feynman1965'));
+});
+
+test('bioMath & quickCalc: translates DNA -> mRNA -> protein, reverse complement, GC% & Tm', () => {
+  const res = bioMath.analyzeDnaSequence('ATGGCCATTGTATAG');
+  assert.ok(res);
+  assert.equal(res.mrna, 'AUGGCCAUUGUAUAG');
+  assert.equal(res.protein1, 'MAIV*');
+  assert.equal(res.protein3, 'Met-Ala-Ile-Val-STOP');
+  assert.equal(res.reverseComplement, 'CTATACAATGGCCAT');
+  assert.ok(res.gcPercent > 35 && res.gcPercent < 45);
+
+  const qc = quickCalc.evaluateQuickQuery('dna ATGGCCATTGTATAG');
+  assert.ok(qc);
+  assert.equal(qc.value, 'Met-Ala-Ile-Val-STOP');
 });

@@ -11,6 +11,7 @@ import {
 import { checkDimensionalConsistency } from './dimensionalAnalysis';
 import { computeDescriptiveStats, parseNumericDataset } from './statsMath';
 import { generateTruthTable } from './truthTableMath';
+import { analyzeDnaSequence } from './bioMath';
 
 export interface QuickCalcResult {
   kind: 'math' | 'unit' | 'base' | 'element' | 'molar' | 'constant' | 'symbolic';
@@ -129,6 +130,21 @@ export function evaluateQuickQuery(raw: string): QuickCalcResult | null {
         value: `${table.classification} (${trueCount}/${table.rows.length} True)`,
         insertText: `**${table.classification}** for \`${table.expression}\` (${trueCount}/${table.rows.length} rows true). DNF: \`${table.dnf}\``,
         detail: `DNF: ${table.dnf}`,
+      };
+    }
+  }
+
+  // 0h. Instant DNA -> mRNA -> Protein translator: "dna ATGGCCATTGTA"
+  const dnaMatch = q.match(/^(?:dna|codon|mrna)\s+([ATCGU\s]{3,})$/i);
+  if (dnaMatch) {
+    const bio = analyzeDnaSequence(dnaMatch[1]);
+    if (bio) {
+      return {
+        kind: 'symbolic',
+        label: `DNA (${bio.lengthBp} bp · GC ${bio.gcPercent.toFixed(1)}% · Tm ${bio.meltingTempC.toFixed(1)}°C)`,
+        value: bio.protein3,
+        insertText: `**DNA:** \`${bio.dna}\` → **mRNA:** \`${bio.mrna}\` → **Protein:** \`${bio.protein3}\` (GC ${bio.gcPercent.toFixed(1)}%, $T_m = ${bio.meltingTempC.toFixed(1)}^\\circ\\text{C}$)`,
+        detail: `RevComp: ${bio.reverseComplement}`,
       };
     }
   }

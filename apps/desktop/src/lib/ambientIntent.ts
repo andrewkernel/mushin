@@ -141,6 +141,12 @@ const ARTIFACT_RULES: ArtifactRule[] = [
     pattern: /\b(?:bode\s+plot|transfer\s+function|low[- ]pass|high[- ]pass|damping\s+ratio|resonant\s+frequency)\b/i,
   },
   {
+    id: 'dna',
+    title: 'Insert DNA → mRNA → Protein Lab',
+    subtitle: 'Reverse complement, codon translation, GC% & Tm',
+    pattern: /\b(?:dna|mrna|codon|transcription|reverse\s+complement|gc\s+content|amino\s+acid)\b/i,
+  },
+  {
     id: 'plot',
     title: 'Insert Function Plotter',
     subtitle: 'Interactive 2D f(x) curve plotter',
