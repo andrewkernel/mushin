@@ -44,6 +44,7 @@ import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { MathBlock } from './MathText';
 import {
   CalculusArtifact,
+  ChemArtifact,
   CircuitArtifact,
   ComputeCellArtifact,
   DiagramArtifact,
@@ -136,8 +137,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit | chem
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -152,7 +153,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'prob'
             | 'matrix'
             | 'calc'
-            | 'circuit',
+            | 'circuit'
+            | 'chem',
         },
       });
       i++;
@@ -378,7 +380,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem'].includes(rawKind)
           ? rawKind
           : 'projectile';
         out.push(`:::artifact ${kind}`);
@@ -564,6 +566,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <SlidersHorizontal className="w-4 h-4" />,
   },
   {
+    id: 'chem',
+    command: '/chem',
+    title: 'Chemistry Stoichiometry Lab',
+    description: 'Live molar mass, moles, molecules & elemental % breakdown',
+    keywords: ['chem', 'chemistry', 'molar', 'mass', 'stoichiometry', 'molecule', 'artifact'],
+    icon: <Sparkles className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -716,6 +726,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <CalculusArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'circuit' ? (
         <CircuitArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'chem' ? (
+        <ChemArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1550,6 +1562,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'circuit' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'chem': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'chem' } },
             { type: 'paragraph' },
           ])
           .run();

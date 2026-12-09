@@ -6,6 +6,7 @@ import { DEFAULT_COMPUTE_SCRIPT, evaluateComputeCell } from '../lib/computeCell'
 import { analyzeMatrix2x2 } from '../lib/matrixMath';
 import { analyzeCalculusFn } from '../lib/calculusMath';
 import { analyzeRcCircuit } from '../lib/circuitMath';
+import { analyzeStoichiometry } from '../lib/chemMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -1546,6 +1547,113 @@ export const CircuitArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
             Iₘₐₓ = {rc.maxCurrentMa.toFixed(2)} mA · E = {rc.storedEnergyMj.toFixed(3)} mJ
           </span>
         </div>
+      </div>
+    </div>
+  );
+};
+
+
+export const ChemArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [formula, setFormula] = useState('C6H12O6');
+  const [grams, setGrams] = useState(18.0);
+
+  const res = useMemo(() => analyzeStoichiometry(formula, grams), [formula, grams]);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">Chemistry Molar Mass &amp; Stoichiometry Lab</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {['H2O', 'H2SO4', 'Ca(OH)2', 'C6H12O6'].map((preset) => (
+            <button
+              key={preset}
+              onClick={() => setFormula(preset)}
+              className="btn-quiet px-2 py-0.5 rounded text-[10.5px] mono border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+            >
+              {preset}
+            </button>
+          ))}
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-3 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <label className="space-y-1 text-[11.5px]">
+            <span className="text-[var(--muted)]">Chemical Formula</span>
+            <input
+              value={formula}
+              onChange={(e) => setFormula(e.target.value)}
+              spellCheck={false}
+              placeholder="e.g. Fe2(SO4)3"
+              className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[12.5px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+            />
+          </label>
+          <label className="space-y-1 text-[11.5px]">
+            <span className="text-[var(--muted)]">Sample Mass (g)</span>
+            <input
+              type="number"
+              min={0}
+              step="0.5"
+              value={grams}
+              onChange={(e) => setGrams(Number(e.target.value))}
+              className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[12.5px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+            />
+          </label>
+        </div>
+
+        {res.ok ? (
+          <>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2 rounded-[6px] border border-[var(--border-soft)] bg-[var(--bg)]">
+                <div className="text-[10px] text-[var(--meta)]">Molar Mass</div>
+                <div className="mono text-[13px] fw-510 text-[var(--accent)]">{res.molarMass.toFixed(3)} g/mol</div>
+              </div>
+              <div className="p-2 rounded-[6px] border border-[var(--border-soft)] bg-[var(--bg)]">
+                <div className="text-[10px] text-[var(--meta)]">Moles (n)</div>
+                <div className="mono text-[13px] fw-510 text-[var(--fg)]">{res.moles.toFixed(4)} mol</div>
+              </div>
+              <div className="p-2 rounded-[6px] border border-[var(--border-soft)] bg-[var(--bg)]">
+                <div className="text-[10px] text-[var(--meta)]">Molecules</div>
+                <div className="mono text-[13px] fw-510 text-[var(--fg)]">{res.molecules.toExponential(3)}</div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              {res.breakdown.map((el) => (
+                <div key={el.symbol} className="space-y-0.5 text-[11px] mono">
+                  <div className="flex justify-between text-[var(--muted)]">
+                    <span>
+                      <strong className="text-[var(--fg)]">{el.symbol}</strong> × {el.count} ({el.massContribution.toFixed(2)} g/mol)
+                    </span>
+                    <span className="text-[var(--accent)]">{el.massPercent.toFixed(1)}%</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-[var(--bg)] overflow-hidden border border-[var(--border-soft)]">
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: `${Math.min(100, el.massPercent)}%`, backgroundColor: 'var(--accent)' }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="text-[12px] text-red-400">{res.error}</div>
+        )}
       </div>
     </div>
   );

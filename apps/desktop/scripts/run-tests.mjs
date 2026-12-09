@@ -40,6 +40,7 @@ const citations = await loadTsModule('src/lib/citations.ts');
 const calculusMath = await loadTsModule('src/lib/calculusMath.ts');
 const vaultStats = await loadTsModule('src/lib/vaultStats.ts');
 const circuitMath = await loadTsModule('src/lib/circuitMath.ts');
+const chemMath = await loadTsModule('src/lib/chemMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -377,4 +378,19 @@ test('circuitMath: computes RC time constant, cutoff frequency & stored energy',
   assert.ok(Math.abs(rc.cutoffHz - 1 / (2 * Math.PI * 0.01)) < 1e-4);
   assert.ok(Math.abs(rc.maxCurrentMa - 5) < 1e-6);
   assert.ok(Math.abs(rc.storedEnergyMj - 0.125) < 1e-6);
+});
+
+test('chemMath: parses parenthesized chemical formulas and computes molar mass & moles', () => {
+  const water = chemMath.analyzeStoichiometry('H2O', 18.015);
+  assert.equal(water.ok, true);
+  assert.ok(Math.abs(water.molarMass - 18.015) < 0.01);
+  assert.ok(Math.abs(water.moles - 1.0) < 0.01);
+
+  const caoh2 = chemMath.analyzeStoichiometry('Ca(OH)2', 74.09);
+  assert.equal(caoh2.ok, true);
+  assert.ok(Math.abs(caoh2.molarMass - 74.092) < 0.05);
+  assert.equal(caoh2.breakdown.find((b) => b.symbol === 'O')?.count, 2);
+
+  const bad = chemMath.analyzeStoichiometry('NotAFormula123');
+  assert.equal(bad.ok, false);
 });
