@@ -570,6 +570,7 @@ export const App: React.FC = () => {
     searchQuery,
     searchHits,
     notes,
+    vaultName,
     createNewNote,
     handleOpenVault,
     handleExportHtml,
