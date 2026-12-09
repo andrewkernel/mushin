@@ -18,6 +18,13 @@ import {
   toggleListStyle,
 } from '../lib/textTransforms';
 import { ambientAudio, type AmbientMode } from '../lib/ambientAudio';
+import {
+  exportFormulaIndexMarkdown,
+  extractVaultFormulaIndex,
+  filterFormulaIndex,
+  type FormulaIndexKind,
+} from '../lib/formulaIndex';
+import { MathBlock } from './MathText';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 interface OverlaysProps {
@@ -60,6 +67,9 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
   const [vaultFind, setVaultFind] = useState('');
   const [vaultReplace, setVaultReplace] = useState('');
   const [vaultCase, setVaultCase] = useState(false);
+  const [formulaIndexOpen, setFormulaIndexOpen] = useState(false);
+  const [formulaQuery, setFormulaQuery] = useState('');
+  const [formulaFilter, setFormulaFilter] = useState<'all' | FormulaIndexKind>('all');
   const [captureText, setCaptureText] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
   const quickInputRef = useRef<HTMLInputElement | null>(null);
@@ -80,7 +90,14 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
         e.preventDefault();
         setCommandPaletteOpen(false);
         setQuickOpen(false);
+        setFormulaIndexOpen(false);
         setVaultReplaceOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        setCommandPaletteOpen(false);
+        setQuickOpen(false);
+        setVaultReplaceOpen(false);
+        setFormulaIndexOpen((v) => !v);
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         setQuickCaptureOpen(!quickCaptureOpen);
@@ -97,6 +114,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
         setCommandPaletteOpen(false);
         setQuickOpen(false);
         setVaultReplaceOpen(false);
+        setFormulaIndexOpen(false);
         setCodexModalOpen(false);
         setShortcutsModalOpen(false);
         setQuickCaptureOpen(false);
@@ -176,6 +194,16 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
 
   const quickCalc = useMemo(() => evaluateQuickQuery(query), [query]);
 
+  const allFormulaEntries = useMemo(
+    () => (formulaIndexOpen ? extractVaultFormulaIndex(notes) : []),
+    [formulaIndexOpen, notes]
+  );
+
+  const filteredFormulaEntries = useMemo(
+    () => filterFormulaIndex(allFormulaEntries, formulaQuery, formulaFilter),
+    [allFormulaEntries, formulaQuery, formulaFilter]
+  );
+
   const commands = useMemo(() => {
     const runOnActive = (fn: (content: string) => { content: string; msg: string }) => {
       if (!activeNote) {
@@ -220,6 +248,11 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
       { label: 'Open Course & Exam Study Planner', group: 'View', run: () => setMode('planner') },
       { label: 'Open Appearance, AI & Vault Health Settings', group: 'View', run: () => setMode('settings') },
       { label: 'Toggle Zen / Distraction-Free Focus Mode (⌘⇧Z)', group: 'Focus', run: toggleFocusMode },
+      {
+        label: 'Open Vault Formula & Theorem Index (⌘⇧E)',
+        group: 'STEM',
+        run: () => setFormulaIndexOpen(true),
+      },
       { label: 'Show Keyboard Shortcuts Cheat Sheet (⌘/)', group: 'Help', run: () => setShortcutsModalOpen(true) },
       { label: 'Manage ChatGPT / Codex Subscription Auth', group: 'AI', run: () => setCodexModalOpen(true) },
       // Smart Text Transforms
@@ -907,6 +940,7 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
                   ['Toggle Left Sidebar', '⌘\\'],
                   ['Close Active Tab / Switch Tabs 1–8', '⌘W / ⌘1–⌘8'],
                   ['Practice Flashcards: Flip / Again / Hard / Good / Easy', 'Space / 1–4'],
+                  ['Open Vault Formula & Theorem Index', '⌘⇧E'],
                   ['Show Keyboard Shortcuts', '⌘/'],
                 ].map(([label, keys]) => (
                   <div key={label} className="py-1.5 flex items-center justify-between gap-4">
@@ -914,6 +948,167 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
                     <span className="kbd shrink-0">{keys}</span>
                   </div>
                 ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Cross-Vault Rendered Formula & Theorem Index (⌘⇧E) */}
+      <AnimatePresence>
+        {formulaIndexOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[3px] flex items-start justify-center pt-[8vh] px-4"
+            onClick={() => setFormulaIndexOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97, y: -8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: -6 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="shell-outer w-full max-w-[740px] shadow-2xl"
+            >
+              <div className="px-4 py-3 flex items-center justify-between border-b border-[var(--border-soft)] gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Calculator className="w-4 h-4 text-[var(--accent)]" />
+                  <span className="text-[13px] fw-510 text-[var(--fg)]">
+                    Vault Formula &amp; Theorem Index
+                  </span>
+                  <span className="mono text-[11px] text-[var(--meta)]">
+                    ({filteredFormulaEntries.length} / {allFormulaEntries.length})
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={filteredFormulaEntries.length === 0}
+                    onClick={() => {
+                      const md = exportFormulaIndexMarkdown(filteredFormulaEntries);
+                      createNewNote('Master Formula Sheet', 'Study Guides', md);
+                      setMode('editor');
+                      setFormulaIndexOpen(false);
+                      showToast(`Created Master Formula Sheet (${filteredFormulaEntries.length} items)`);
+                    }}
+                    className="h-6 px-2.5 rounded-[5px] text-[11px] fw-510 disabled:opacity-40 cursor-pointer"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                  >
+                    Create Study Sheet
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormulaIndexOpen(false)}
+                    className="p-1 rounded hover:bg-[var(--surface)] text-[var(--muted)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="shell-inner p-3 space-y-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 flex-1 min-w-[200px] h-8 px-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg)]">
+                    <Search className="w-3.5 h-3.5 text-[var(--meta)]" />
+                    <input
+                      autoFocus
+                      type="text"
+                      value={formulaQuery}
+                      onChange={(e) => setFormulaQuery(e.target.value)}
+                      placeholder="Filter equations, theorems, symbols, or note titles…"
+                      className="flex-1 bg-transparent text-[12.5px] text-[var(--fg)] placeholder:text-[var(--meta)] outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        ['all', 'All'],
+                        ['equation', 'Equations'],
+                        ['theorem', 'Theorems'],
+                        ['exam', 'Exam Hints'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setFormulaFilter(id)}
+                        className={`h-7 px-2.5 rounded-[6px] text-[11px] cursor-pointer transition-colors ${
+                          formulaFilter === id
+                            ? 'bg-[var(--accent)] text-[var(--accent-on)] fw-510'
+                            : 'bg-[var(--bg)] border border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="max-h-[56vh] overflow-y-auto space-y-2 pr-1">
+                  {filteredFormulaEntries.length === 0 ? (
+                    <div className="py-10 text-center text-[12px] text-[var(--meta)]">
+                      No matching equations, theorems, or exam hints found in your vault.
+                    </div>
+                  ) : (
+                    filteredFormulaEntries.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-[8px] border border-[var(--border-soft)] bg-[var(--bg)] p-3 space-y-2 hover:border-[var(--border)] transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border-soft)] mono uppercase text-[9.5px] text-[var(--muted)] shrink-0">
+                              {item.kind}
+                            </span>
+                            <span className="fw-510 text-[var(--fg)] truncate">{item.noteTitle}</span>
+                            <span className="text-[var(--meta)] truncate">· {item.section}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {item.latex && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard
+                                    ?.writeText(`$$${item.latex}$$`)
+                                    .then(() => showToast('Copied LaTeX equation'))
+                                    .catch(() => {});
+                                }}
+                                className="px-2 py-0.5 rounded-[5px] border border-[var(--border-soft)] text-[10.5px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+                              >
+                                <Copy className="w-3 h-3" /> LaTeX
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveNote(item.noteId);
+                                setMode('editor');
+                                setFormulaIndexOpen(false);
+                              }}
+                              className="px-2 py-0.5 rounded-[5px] bg-[var(--surface)] border border-[var(--border-soft)] text-[10.5px] text-[var(--fg-2)] hover:text-[var(--fg)] cursor-pointer"
+                            >
+                              Open Note →
+                            </button>
+                          </div>
+                        </div>
+
+                        {item.kind === 'equation' && item.latex ? (
+                          <div className="overflow-x-auto py-1 text-center">
+                            <MathBlock latex={item.latex} display />
+                          </div>
+                        ) : (
+                          <div className="text-[12px] space-y-0.5">
+                            <div className="fw-510 text-[var(--fg)]">{item.title}</div>
+                            {item.body && <div className="text-[var(--muted)]">{item.body}</div>}
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             </motion.div>
           </motion.div>

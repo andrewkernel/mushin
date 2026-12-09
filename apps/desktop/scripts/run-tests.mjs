@@ -69,6 +69,7 @@ const truthTableMath = await loadTsModule('src/lib/truthTableMath.ts');
 const statsMath = await loadTsModule('src/lib/statsMath.ts');
 const draftJournal = await loadTsModule('src/lib/draftJournal.ts');
 const odeMath = await loadTsModule('src/lib/odeMath.ts');
+const formulaIndex = await loadTsModule('src/lib/formulaIndex.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -917,4 +918,45 @@ test('quickCalc: evaluates instant stats and boolean truth tables offline', () =
   const tr = quickCalc.evaluateQuickQuery('truth (A -> B) <-> (!A || B)');
   assert.ok(tr);
   assert.ok(tr.value.includes('Tautology'));
+});
+
+test('formulaIndex: extracts equations, theorems & exam hints across vault while ignoring code fences', () => {
+  const sampleNotes = [
+    {
+      id: 'f1',
+      title: 'Electrostatics',
+      folder: 'Physics',
+      updatedAt: 'Now',
+      tags: ['physics'],
+      content: [
+        '# Gauss Law',
+        '',
+        '$$\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}$$',
+        '',
+        '```latex',
+        '$$ignored_code_block = 0$$',
+        '```',
+        '',
+        '> [!THEOREM] Divergence Theorem',
+        '> Flux through a closed surface equals the volume integral of divergence.',
+        '',
+        '> [!EXAM] Boundary Condition',
+        '> Remember tangential E is continuous across interfaces.',
+      ].join('\n'),
+    },
+  ];
+
+  const entries = formulaIndex.extractVaultFormulaIndex(sampleNotes);
+  assert.equal(entries.length, 3);
+  assert.equal(entries[0].kind, 'equation');
+  assert.equal(entries[0].section, 'Gauss Law');
+  assert.equal(entries[1].kind, 'theorem');
+  assert.equal(entries[2].kind, 'exam');
+
+  const onlyTheorems = formulaIndex.filterFormulaIndex(entries, 'divergence', 'theorem');
+  assert.equal(onlyTheorems.length, 1);
+
+  const md = formulaIndex.exportFormulaIndexMarkdown(entries);
+  assert.ok(md.includes('Master Vault Formula & Theorem Index'));
+  assert.ok(md.includes('\\varepsilon_0'));
 });
