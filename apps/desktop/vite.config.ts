@@ -22,6 +22,12 @@ export default defineConfig({
             if (id.includes('lucide-react')) return 'vendor-icons';
             if (id.includes('react-dom') || id.includes('/react/')) return 'vendor-react';
           }
+          if (id.includes('/components/Artifacts.tsx') || id.includes('Math.ts') || id.includes('dimensionalAnalysis.ts')) {
+            return 'stem-labs';
+          }
+          if (id.includes('/lib/exportHtml.ts') || id.includes('/lib/exportLatex.ts')) {
+            return 'export-engines';
+          }
           return undefined;
         },
       },
