@@ -1,3 +1,5 @@
+import { detectStemLectureExpression } from './stemLectureParser';
+
 export interface MathSuggestion {
   label: string;
   latex: string;
@@ -1150,10 +1152,14 @@ export function detectMathAtCursor(text: string, cursorPos: number): MathMatch |
   }
   if (chunks.length === 0) return null;
 
-  // Check if the final token is a clean chemical formula (e.g. H2O, H2SO4, C6H12O6)
+  // Check full STEM lecture equations / chemical reactions first (e.g. 2H2 + O2 -> 2H2O, int_0^inf ..., E = 1/2 m v^2 + mgh)
+  const stemMatch = detectStemLectureExpression(lineSlice, lineOffset, cursorPos);
+
+  // Check if the final token is a clean standalone chemical formula (e.g. H2O, H2SO4, C6H12O6)
+  // Only return standalone formula if no longer chemical reaction / STEM equation was matched
   const lastChunk = chunks[chunks.length - 1];
   const chemLatex = convertChemistryToLatex(lastChunk.text);
-  if (chemLatex) {
+  if (chemLatex && (!stemMatch || stemMatch.raw.length <= lastChunk.text.length)) {
     return {
       start: lineOffset + lastChunk.start,
       end: cursorPos,
@@ -1168,9 +1174,9 @@ export function detectMathAtCursor(text: string, cursorPos: number): MathMatch |
     };
   }
 
-  // Try expanding backwards up to 8 whitespace-separated chunks to capture phrases like:
+  // Try expanding backwards up to 12 whitespace-separated chunks to capture phrases like:
   // `sin(2*theta)^2 + cos(2*theta)^2` or `lim(x->0) sin(x)/x`
-  const maxWindow = Math.min(chunks.length, 8);
+  const maxWindow = Math.min(chunks.length, 12);
   let best: MathMatch | null = null;
 
   for (let count = maxWindow; count >= 1; count--) {
@@ -1201,6 +1207,23 @@ export function detectMathAtCursor(text: string, cursorPos: number): MathMatch |
       };
       break; // Maximal valid math expression wins
     }
+  }
+
+  // Prefer the STEM lecture parser when it captures a strictly longer full equation/reaction
+  // or when the strict AST parser returned null (e.g., Dirac bra-ket, norms, asymptotics, physics)
+  if (stemMatch && (!best || stemMatch.raw.length > best.raw.length)) {
+    return {
+      start: stemMatch.start,
+      end: stemMatch.end,
+      raw: stemMatch.raw,
+      suggestions: [
+        {
+          label: stemMatch.label,
+          latex: stemMatch.latex,
+          rawReplacement: `$${stemMatch.latex}$`,
+        },
+      ],
+    };
   }
 
   return best;

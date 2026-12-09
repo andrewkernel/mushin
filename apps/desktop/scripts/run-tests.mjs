@@ -628,3 +628,50 @@ test('graphAura: computes Vault Aura score, Grind rank tiers, and work-weighted 
   assert.ok(tel.progressPct >= 4 && tel.progressPct <= 100);
   assert.equal(graphAura.hexToRgba('#818cf8', 0.5), 'rgba(129, 140, 248, 0.5)');
 });
+
+test('stemLectureParser: captures full equations across 5 STEM disciplines with zero prose false positives', () => {
+  const stemExprs = [
+    'int_0^inf e^(-x^2) dx = sqrt(pi)/2',
+    'lim_(x->0) sin(x)/x = 1',
+    'sum_(n=1)^inf 1/n^2 = pi^2/6',
+    'df/dx + dg/dy = 0',
+    'grad f = (df/dx, df/dy, df/dz)',
+    'Ax = lambda x',
+    '||Ax - b||_2^2',
+    'x_hat = (A^T A)^(-1) A^T b',
+    'P(A|B) = P(B|A)P(A)/P(B)',
+    'E = 1/2 m v^2 + mgh',
+    'i hbar dpsi/dt = H psi',
+    'Delta x Delta p >= hbar/2',
+    'div E = rho/eps0',
+    'curl B = mu0 J',
+    '<psi|H|psi>',
+    'dU = T dS - P dV',
+    '2H2 + O2 -> 2H2O',
+    'CO2 + H2O <-> H2CO3',
+    'Delta G = Delta H - T Delta S',
+    'pH = -log[H+]',
+    'O(n log n)',
+    'Theta(V + E)',
+    'forall x in R, x^2 >= 0',
+    'A union B',
+  ];
+  for (const expr of stemExprs) {
+    const line = `Notes: ${expr}`;
+    const match = mathParser.detectMathAtCursor(line, line.length);
+    assert.ok(match, `Expected full match for "${expr}"`);
+    assert.equal(match.raw.trim(), expr, `Expected full span for "${expr}", got "${match.raw}"`);
+    assert.ok(match.suggestions[0]?.latex.length > 0);
+  }
+
+  const proseTraps = [
+    'The professor said we have an exam on Friday at 3pm',
+    'See chapter 4 and section 2.1 for homework',
+    'Check https://mit.edu/course/18-06 for slides',
+    'We discussed COVID-19 and B2B SaaS models',
+    'I need to review this before office hours tomorrow',
+  ];
+  for (const prose of proseTraps) {
+    assert.equal(mathParser.detectMathAtCursor(prose, prose.length), null, `Unexpected false positive on: ${prose}`);
+  }
+});

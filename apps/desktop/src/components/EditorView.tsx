@@ -197,6 +197,9 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   const [replaceQuery, setReplaceQuery] = useState('');
   const [findCaseSensitive, setFindCaseSensitive] = useState(false);
   const [scrollPct, setScrollPct] = useState(0);
+  const [lectureMode, setLectureMode] = useState(false);
+  const [lectureRunning, setLectureRunning] = useState(false);
+  const [lectureSeconds, setLectureSeconds] = useState(0);
   const [qolPrefs, setQolPrefs] = useState(() => loadQoLPrefs());
   const [attachment, setAttachment] = useState<{
     name: string;
@@ -232,15 +235,50 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   }, [qolPrefs]);
 
   useEffect(() => {
+    if (!lectureMode || !lectureRunning) return;
+    const id = window.setInterval(() => setLectureSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [lectureMode, lectureRunning]);
+
+  const formatLectureTime = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setFindOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setLectureMode((prev) => {
+          const next = !prev;
+          setLectureRunning(next);
+          showToast(next ? 'Live Lecture Mode started (⌘J timestamp, ⌘⇧Q flag review)' : 'Live Lecture Mode closed');
+          return next;
+        });
+      } else if (activeId && activeContent !== undefined && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        const ts = formatLectureTime(lectureSeconds);
+        updateNoteContent(activeId, `${activeContent.trimEnd()}\n\n**[${ts}]** `);
+        showToast(`Inserted [${ts}] timestamp`);
+      } else if (activeId && activeContent !== undefined && (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'q') {
+        e.preventDefault();
+        const ts = formatLectureTime(lectureSeconds);
+        updateNoteContent(activeId, `${activeContent.trimEnd()}\n- [ ] **[${ts}] Review:** `);
+        showToast(`Flagged review item at [${ts}]`);
+      } else if (activeId && activeContent !== undefined && (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        const ts = formatLectureTime(lectureSeconds);
+        updateNoteContent(activeId, `${activeContent.trimEnd()}\n\n> **Exam Hint [${ts}]:** `);
+        showToast(`Inserted Exam Hint callout at [${ts}]`);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [activeId, activeContent, lectureSeconds, updateNoteContent, showToast]);
 
   const readability = useMemo(
     () => analyzeNoteReadability(activeContent ?? ''),
@@ -634,6 +672,21 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
             <span>{speaking ? 'Stop' : 'Listen'}</span>
           </button>
           <button
+            onClick={() => {
+              setLectureMode((prev) => {
+                const next = !prev;
+                setLectureRunning(next);
+                return next;
+              });
+            }}
+            title="Live Lecture Capture Mode (⌘⇧L)"
+            data-active={lectureMode}
+            className="apple-toolbar-btn shrink-0"
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${lectureMode && lectureRunning ? 'bg-rose-500 animate-pulse' : 'bg-current opacity-60'}`} />
+            <span>{lectureMode ? formatLectureTime(lectureSeconds) : 'Lecture'}</span>
+          </button>
+          <button
             onClick={() => setSymbolsOpen((v) => !v)}
             title="Toggle Quick LaTeX Symbol Bar"
             data-active={symbolsOpen}
@@ -765,6 +818,83 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
           style={{ width: `${Math.round(scrollPct)}%` }}
         />
       </div>
+
+      {/* Live Lecture Fast-Capture Ribbon (⌘⇧L) */}
+      {lectureMode && (
+        <div className="no-print px-5 py-2 border-b border-[var(--border-soft)] bg-[var(--rail)] flex items-center justify-between gap-2 flex-wrap text-[11.5px] shrink-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="flex items-center gap-1.5 mono text-[var(--fg)] fw-510">
+              <span className={`w-2 h-2 rounded-full ${lectureRunning ? 'bg-rose-500 animate-pulse' : 'bg-[var(--meta)]'}`} />
+              {formatLectureTime(lectureSeconds)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setLectureRunning((r) => !r)}
+              className="apple-toolbar-btn !h-6 !px-2 !text-[11px]"
+            >
+              {lectureRunning ? 'Pause' : 'Resume'}
+            </button>
+            <div className="w-px h-3.5 bg-[var(--border)]" />
+            <button
+              type="button"
+              onClick={() => {
+                const ts = formatLectureTime(lectureSeconds);
+                updateNoteContent(note.id, `${note.content.trimEnd()}\n\n**[${ts}]** `);
+                showToast(`Inserted [${ts}] timestamp`);
+              }}
+              className="apple-toolbar-btn !h-6 !px-2 !text-[11px]"
+            >
+              <span>Timestamp</span>
+              <span className="kbd">⌘J</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const ts = formatLectureTime(lectureSeconds);
+                updateNoteContent(note.id, `${note.content.trimEnd()}\n- [ ] **[${ts}] Review:** `);
+                showToast(`Flagged review item at [${ts}]`);
+              }}
+              className="apple-toolbar-btn !h-6 !px-2 !text-[11px]"
+            >
+              <span>Flag Review</span>
+              <span className="kbd">⌘⇧Q</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const ts = formatLectureTime(lectureSeconds);
+                updateNoteContent(note.id, `${note.content.trimEnd()}\n\n> **Exam Hint [${ts}]:** `);
+                showToast(`Inserted Exam Hint at [${ts}]`);
+              }}
+              className="apple-toolbar-btn !h-6 !px-2 !text-[11px]"
+            >
+              <span>Exam Hint</span>
+              <span className="kbd">⌘⇧B</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              let next = normalizeLatexDelimiters(note.content).content;
+              next = formatMarkdownTables(next).content;
+              next = polishTypography(next).content;
+              next = cleanupWhitespace(next);
+              const todos = extractOpenTodosSummary(next);
+              if (todos.count > 0 && !next.includes('## Open Action Items')) {
+                next = todos.content;
+              }
+              updateNoteContent(note.id, next);
+              setLectureRunning(false);
+              setLectureMode(false);
+              showToast('Finished & polished lecture note');
+            }}
+            className="btn-tactile h-6 px-2.5 rounded-[6px] text-[11px] fw-510 cursor-pointer shrink-0"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+          >
+            Finish &amp; Polish Lecture
+          </button>
+        </div>
+      )}
 
       {/* In-Note Find & Replace Bar (⌘F) */}
       {findOpen && (
