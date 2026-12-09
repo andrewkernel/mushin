@@ -85,6 +85,12 @@ const jupyterCodec = await loadTsModule('src/lib/jupyterCodec.ts');
 const academicTemplates = await loadTsModule('src/lib/academicTemplates.ts');
 const matrixDecomp = await loadTsModule('src/lib/matrixDecomp.ts');
 const glossaryEngine = await loadTsModule('src/lib/glossaryEngine.ts');
+const multivarCalc = await loadTsModule('src/lib/multivarCalc.ts');
+const proofChecker = await loadTsModule('src/lib/proofChecker.ts');
+const engLabsMath = await loadTsModule('src/lib/engLabsMath.ts');
+const automataMath = await loadTsModule('src/lib/automataMath.ts');
+const voiceToLatex = await loadTsModule('src/lib/voiceToLatex.ts');
+const studyModes = await loadTsModule('src/lib/studyModes.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -1165,4 +1171,83 @@ test('SPEC-096 & SPEC-097 (glossaryEngine): extracts bolded definitions and cros
   const syms = glossaryEngine.extractSymbolTable(notes);
   assert.equal(syms[0].symbol, '\\psi');
   assert.equal(syms[0].count, 2);
+});
+
+test('SPEC-021, 022, 024, 025, 027, 028, 032 (multivarCalc): grad, limits, Laplace, Hessian, roots, series & Lagrange bound', () => {
+  const g = multivarCalc.computeGradient2D('x^2 + 3*y');
+  assert.ok(g && g.dfdx.includes('2x') && g.dfdy === '3');
+
+  const lim = multivarCalc.evaluateLimit('sin(x)/x', 0);
+  assert.ok(lim && lim.exists && lim.lhopitalUsed && Math.abs(lim.limit - 1) < 1e-4);
+
+  const lap = multivarCalc.computeLaplaceTransform('sin(3t)');
+  assert.ok(lap && lap.plain === '3/(s^2 + 9)');
+
+  const hess = multivarCalc.classifyHessian2D(4, 0, 2);
+  assert.equal(hess.classification, 'Local Minimum');
+
+  const roots = multivarCalc.findPolynomialRoots([1, -3, 2]);
+  assert.equal(roots.length, 2);
+  assert.ok(roots.some((r) => Math.abs(r.re - 1) < 1e-4));
+  assert.ok(roots.some((r) => Math.abs(r.re - 2) < 1e-4));
+
+  assert.equal(multivarCalc.adviseSeriesConvergence('1/n^2')?.verdict, 'Converges');
+  assert.equal(multivarCalc.adviseSeriesConvergence('1/n')?.verdict, 'Diverges');
+  assert.ok(Math.abs(multivarCalc.computeLagrangeErrorBound(1, 0.1, 0, 2) - 0.001 / 6) < 1e-9);
+});
+
+test('SPEC-030 (proofChecker): verifies valid Modus Ponens + Modus Tollens proofs and flags invalid steps', () => {
+  const ok = proofChecker.verifyNaturalDeductionProof([
+    { line: 1, formula: 'P -> Q', rule: 'Premise' },
+    { line: 2, formula: 'P', rule: 'Premise' },
+    { line: 3, formula: 'Q', rule: 'MP', refs: [1, 2] },
+  ]);
+  assert.equal(ok.allValid, true);
+
+  const bad = proofChecker.verifyNaturalDeductionProof([
+    { line: 1, formula: 'P -> Q', rule: 'Premise' },
+    { line: 2, formula: 'Q', rule: 'Premise' },
+    { line: 3, formula: 'P', rule: 'MP', refs: [1, 2] },
+  ]);
+  assert.equal(bad.allValid, false);
+});
+
+test('SPEC-041, 043, 045, 047, 052, 058 (engLabs & automata): Mohr, OpAmp, Kinetics, DFA, Lorentz & Pipe Flow', () => {
+  const m = engLabsMath.computeMohrsCircle(100, 0, 0);
+  assert.equal(m.sigma1, 100);
+  assert.equal(m.maxShear, 50);
+
+  const op = engLabsMath.computeOpAmp({ topology: 'inverting', rInOhm: 1000, rFeedbackOhm: 10000, vIn: 0.5 });
+  assert.equal(op.gain, -10);
+  assert.equal(op.vOut, -5);
+
+  const kin = engLabsMath.computeEnzymeKinetics({ vMax: 100, km: 5, inhibitionMode: 'competitive', inhibitorConc: 5, ki: 5 });
+  assert.equal(kin.effKm, 10);
+
+  const lor = engLabsMath.computeLorentzTransform(0.6, 1, 0);
+  assert.ok(Math.abs(lor.gamma - 1.25) < 1e-6);
+
+  const flow = engLabsMath.computePipeFlow({ densityKgM3: 1000, viscosityPaS: 0.001, diameterM: 0.05, velocity1: 1, diameter2M: 0.025, p1Pa: 100000 });
+  assert.equal(flow.regime, 'Turbulent');
+  assert.ok(Math.abs(flow.velocity2 - 4) < 1e-6);
+
+  const dfa = automataMath.runDfa(automataMath.DFA_PRESETS[2], '110'); // 6 is divisible by 3
+  assert.equal(dfa.accepted, true);
+  assert.equal(automataMath.runDfa(automataMath.DFA_PRESETS[2], '101').accepted, false);
+});
+
+test('SPEC-062, 075, 102, 112 (voiceToLatex & studyModes): spoken math, LaTeX->NumPy, cloze cards & derivation puzzle', () => {
+  const tex = voiceToLatex.spokenMathToLatex('integral from 0 to pi of sin x dx');
+  assert.ok(tex.includes('\\int_{0}^{\\pi}') && tex.includes('\\sin(x)'));
+
+  const py = voiceToLatex.latexToPythonNumpy('\\frac{\\sin(x)}{\\sqrt{x^2 + 1}}');
+  assert.ok(py.includes('np.sin(x)') && py.includes('np.sqrt(x**2 + 1)'));
+
+  const clozes = studyModes.generateEquationClozeCards('$$E = mc^2$$');
+  assert.equal(clozes.length, 1);
+  assert.equal(clozes[0].answerLatex, 'mc^2');
+
+  const puz = studyModes.createDerivationPuzzle(['Step 1', 'Step 2', 'Step 3']);
+  assert.ok(puz);
+  assert.equal(studyModes.checkDerivationOrder(puz, ['Step 1', 'Step 2', 'Step 3']).correct, true);
 });

@@ -41,6 +41,8 @@ import { analyzeDnaSequence, DEFAULT_DNA_SEQUENCE } from '../lib/bioMath';
 import { simulatePidStepResponse } from '../lib/pidMath';
 import { ACID_PRESETS, computeTitrationCurve, type AcidPreset } from '../lib/titrationMath';
 import { computeBayesAnalysis } from '../lib/bayesMath';
+import { DFA_PRESETS, runDfa } from '../lib/automataMath';
+import { computeMohrsCircle } from '../lib/engLabsMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -3757,6 +3759,164 @@ export const BayesArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
           <div className="p-1.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300">FP: {b.per10k.fp}</div>
           <div className="p-1.5 rounded bg-red-500/10 border border-red-500/25 text-red-300">FN: {b.per10k.fn}</div>
           <div className="p-1.5 rounded bg-[var(--bg)] border border-[var(--border-soft)] text-[var(--muted)]">TN: {b.per10k.tn}</div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const AutomataArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [presetId, setPresetId] = useState(DFA_PRESETS[0].id);
+  const [inputStr, setInputStr] = useState('100101');
+  const dfa = useMemo(() => DFA_PRESETS.find((d) => d.id === presetId) || DFA_PRESETS[0], [presetId]);
+  const res = useMemo(() => runDfa(dfa, inputStr.trim()), [dfa, inputStr]);
+
+  return (
+    <div className="shell-outer">
+      <div className="shell-inner p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] uppercase tracking-[0.06em] fw-510 text-[var(--fg)]">
+              DFA Automaton Simulator
+            </span>
+            <div className="flex items-center gap-1 flex-wrap">
+              {DFA_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setPresetId(p.id)}
+                  className={`px-2 py-0.5 rounded-[5px] text-[10.5px] cursor-pointer ${
+                    presetId === p.id
+                      ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                      : 'bg-[var(--bg)] border border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]'
+                  }`}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          {onExport && (
+            <button type="button" onClick={onExport} className="btn-quiet text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer">
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="mono text-[11px] text-[var(--meta)]">Input w ∈ {'{0,1}*'}</span>
+          <input
+            type="text"
+            value={inputStr}
+            onChange={(e) => setInputStr(e.target.value)}
+            className="flex-1 h-7 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[12.5px] mono text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+          />
+          <span
+            className={`px-2.5 py-1 rounded-[5px] mono text-[11px] fw-510 ${
+              res.accepted
+                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                : 'bg-red-500/15 text-red-300 border border-red-500/30'
+            }`}
+          >
+            {res.accepted ? 'ACCEPTED' : 'REJECTED'} ({res.finalState})
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap mono text-[11px] bg-[var(--bg)] border border-[var(--border-soft)] rounded-[8px] p-2.5">
+          {res.trace.map((st, idx) => (
+            <React.Fragment key={st.step}>
+              {idx > 0 && <span className="text-[var(--meta)]">—({st.symbol})→</span>}
+              <span
+                className={`px-2 py-0.5 rounded border ${
+                  idx === res.trace.length - 1
+                    ? res.accepted
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-red-500/40 bg-red-500/15 text-red-300'
+                    : 'border-[var(--border-soft)] bg-[var(--surface)] text-[var(--fg-2)]'
+                }`}
+              >
+                {st.state}
+              </span>
+            </React.Fragment>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const MohrArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [sx, setSx] = useState(80);
+  const [sy, setSy] = useState(-20);
+  const [txy, setTxy] = useState(40);
+  const m = useMemo(() => computeMohrsCircle(sx, sy, txy), [sx, sy, txy]);
+
+  const W = 420;
+  const H = 180;
+  const maxAbs = Math.max(100, Math.abs(m.sigma1), Math.abs(m.sigma2), m.radius) * 1.25;
+  const cx = W / 2 + (m.center / maxAbs) * (W * 0.36);
+  const cy = H / 2;
+  const rPx = (m.radius / maxAbs) * (W * 0.36);
+
+  return (
+    <div className="shell-outer">
+      <div className="shell-inner p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] uppercase tracking-[0.06em] fw-510 text-[var(--fg)]">
+            Mohr&apos;s Circle &amp; Principal Stress Lab
+          </span>
+          {onExport && (
+            <button type="button" onClick={onExport} className="btn-quiet text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer">
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[172px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1="20" y1={cy} x2={W - 20} y2={cy} stroke="var(--border)" strokeWidth="1" />
+          <line x1={W / 2} y1="14" x2={W / 2} y2={H - 14} stroke="var(--border)" strokeWidth="1" />
+          <circle cx={cx} cy={cy} r={Math.max(4, rPx)} fill="var(--accent)" fillOpacity="0.1" stroke="var(--accent)" strokeWidth="2.2" />
+          <circle cx={cx + rPx} cy={cy} r="4" fill="var(--accent)" />
+          <circle cx={cx - rPx} cy={cy} r="4" fill="var(--accent)" />
+          <text x={W - 22} y={cy - 6} textAnchor="end" fontSize="9.5" fill="var(--meta)" className="mono">σ (MPa)</text>
+          <text x={W / 2 + 6} y="24" fontSize="9.5" fill="var(--meta)" className="mono">τ (MPa)</text>
+        </svg>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+          {(
+            [
+              ['σₓ (MPa)', sx, setSx],
+              ['σᵧ (MPa)', sy, setSy],
+              ['τₓᵧ (MPa)', txy, setTxy],
+            ] as const
+          ).map(([label, val, setter]) => (
+            <label key={label} className="space-y-1">
+              <div className="flex justify-between mono text-[var(--muted)]">
+                <span>{label}</span>
+                <span className="text-[var(--fg)]">{val}</span>
+              </div>
+              <input type="range" min={-120} max={120} step={5} value={val} onChange={(e) => setter(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+            </label>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mono text-[11px]">
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">σ₁ / σ₂</div>
+            <div className="text-[var(--accent)] fw-510">{m.sigma1.toFixed(1)} / {m.sigma2.toFixed(1)}</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">τ_max</div>
+            <div className="text-[var(--fg)] fw-510">{m.maxShear.toFixed(1)} MPa</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">VON MISES</div>
+            <div className="text-[var(--fg)] fw-510">{m.vonMises.toFixed(1)} MPa</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">ANGLE θₚ</div>
+            <div className="text-[var(--fg)] fw-510">{m.principalAngleDeg.toFixed(1)}°</div>
+          </div>
         </div>
       </div>
     </div>

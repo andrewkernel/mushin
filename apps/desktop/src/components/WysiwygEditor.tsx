@@ -45,6 +45,7 @@ import {
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { MathBlock } from './MathText';
 import {
+  AutomataArtifact,
   BayesArtifact,
   BioArtifact,
   BodeArtifact,
@@ -58,6 +59,7 @@ import {
   FunctionPlotArtifact,
   GraphAlgoArtifact,
   MatrixArtifact,
+  MohrArtifact,
   OdeArtifact,
   OpticsArtifact,
   PidArtifact,
@@ -158,7 +160,7 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
     }
 
     // 1. Embedded Interactive Artifact directive: :::artifact <kind> [optional expr]
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats|ode|thermo|bode|dna|pid|titration|bayes)(?:\s+(.+))?$/i);
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats|ode|thermo|bode|dna|pid|titration|bayes|automata|mohr)(?:\s+(.+))?$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -192,7 +194,9 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'dna'
             | 'pid'
             | 'titration'
-            | 'bayes',
+            | 'bayes'
+            | 'automata'
+            | 'mohr',
           artifactExpr: (artifactMatch[2] ?? '').trim(),
         },
       });
@@ -476,7 +480,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats', 'ode', 'thermo', 'bode', 'dna', 'pid', 'titration', 'bayes'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats', 'ode', 'thermo', 'bode', 'dna', 'pid', 'titration', 'bayes', 'automata', 'mohr'].includes(rawKind)
           ? rawKind
           : 'projectile';
         const rawExpr = String(block.attrs?.artifactExpr ?? '').trim();
@@ -844,6 +848,22 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <BarChart3 className="w-4 h-4" />,
   },
   {
+    id: 'automata',
+    command: '/automata',
+    title: 'DFA Automaton Simulator',
+    description: 'Interactive state-transition trace & string acceptance checker',
+    keywords: ['automata', 'dfa', 'nfa', 'fsm', 'turing', 'theory', 'cs', 'artifact'],
+    icon: <Code2 className="w-4 h-4" />,
+  },
+  {
+    id: 'mohr',
+    command: '/mohr',
+    title: "Mohr's Circle & Principal Stress Lab",
+    description: '2D stress tensor, principal stresses σ₁/σ₂, τ_max & von Mises',
+    keywords: ['mohr', 'stress', 'strain', 'mechanics', 'vonmises', 'meche', 'artifact'],
+    icon: <Waves className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -1035,6 +1055,10 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <TitrationArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'bayes' ? (
         <BayesArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'automata' ? (
+        <AutomataArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'mohr' ? (
+        <MohrArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -2540,6 +2564,26 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'bayes' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'automata': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'automata' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'mohr': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'mohr' } },
             { type: 'paragraph' },
           ])
           .run();

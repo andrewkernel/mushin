@@ -22,6 +22,14 @@ import {
 } from './stemSolvers';
 import { binomialPmf, normalCdf, normalInvCdf, poissonPmf } from './probDistMath';
 import { verifyAlgebraicDerivation } from './algebraChecker';
+import {
+  adviseSeriesConvergence,
+  computeGradient2D,
+  computeLaplaceTransform,
+  evaluateLimit,
+} from './multivarCalc';
+import { latexToPythonNumpy, spokenMathToLatex } from './voiceToLatex';
+import { computeLorentzTransform, computeMohrsCircle } from './engLabsMath';
 
 export interface QuickCalcResult {
   kind: 'math' | 'unit' | 'base' | 'element' | 'molar' | 'constant' | 'symbolic';
@@ -304,6 +312,102 @@ export function evaluateQuickQuery(raw: string): QuickCalcResult | null {
       label: `Primality Test (${n})`,
       value: ok ? `${n} is Prime` : `${n} is Composite`,
       insertText: ok ? `${n} is prime` : `${n} is composite`,
+    };
+  }
+
+  // 0o. SPEC-021/022/024/028/062/075/041/052: grad, lim, laplace, series, say, py, mohr, lorentz
+  const gradMatch = q.match(/^grad\s+(.+)$/i);
+  if (gradMatch) {
+    const res = computeGradient2D(gradMatch[1]);
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: `Gradient ∇(${gradMatch[1].trim()})`,
+        value: `⟨${res.dfdx}, ${res.dfdy}⟩`,
+        insertText: `$$${res.latex}$$`,
+      };
+    }
+  }
+  const limMatch = q.match(/^lim\s+([^,]+),\s*([-+\d.]+)$/i);
+  if (limMatch) {
+    const res = evaluateLimit(limMatch[1].trim(), Number(limMatch[2]));
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: `Limit as x → ${limMatch[2]}`,
+        value: res.summary,
+        insertText: `$\\lim_{x \\to ${limMatch[2]}} (${limMatch[1].trim()}) = ${res.exists ? res.limit!.toFixed(5) : '\\text{DNE}'}$`,
+      };
+    }
+  }
+  const lapMatch = q.match(/^(i?laplace)\s+(.+)$/i);
+  if (lapMatch) {
+    const inv = lapMatch[1].toLowerCase().startsWith('i');
+    const res = computeLaplaceTransform(lapMatch[2], inv);
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: `${inv ? 'Inverse ' : ''}Laplace(${res.input})`,
+        value: res.plain,
+        insertText: `$$${res.resultLatex}$$`,
+        detail: `ROC: ${res.roc}`,
+      };
+    }
+  }
+  const serMatch = q.match(/^series\s+(.+)$/i);
+  if (serMatch) {
+    const res = adviseSeriesConvergence(serMatch[1]);
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: `Series Convergence (${res.testUsed})`,
+        value: res.verdict,
+        insertText: `**${res.verdict}** (${res.testUsed}): ${res.justification}`,
+        detail: res.justification,
+      };
+    }
+  }
+  const sayMatch = q.match(/^say\s+(.+)$/i);
+  if (sayMatch) {
+    const tex = spokenMathToLatex(sayMatch[1]);
+    if (tex) {
+      return {
+        kind: 'symbolic',
+        label: 'Voice-to-LaTeX',
+        value: tex,
+        insertText: `$$${tex}$$`,
+      };
+    }
+  }
+  const pyMatch = q.match(/^py\s+(.+)$/i);
+  if (pyMatch) {
+    const code = latexToPythonNumpy(pyMatch[1]);
+    return {
+      kind: 'symbolic',
+      label: 'LaTeX → NumPy Python',
+      value: code.split('\n').pop() || code,
+      insertText: `\`\`\`python\n${code}\n\`\`\``,
+    };
+  }
+  const mohrMatch = q.match(/^mohr\s+([-+\d.]+)\s*,\s*([-+\d.]+)\s*,\s*([-+\d.]+)$/i);
+  if (mohrMatch) {
+    const m = computeMohrsCircle(Number(mohrMatch[1]), Number(mohrMatch[2]), Number(mohrMatch[3]));
+    return {
+      kind: 'symbolic',
+      label: "Mohr's Circle Principal Stresses",
+      value: `σ₁=${m.sigma1.toFixed(2)} · σ₂=${m.sigma2.toFixed(2)} · τ_max=${m.maxShear.toFixed(2)}`,
+      insertText: `$\\sigma_1 = ${m.sigma1.toFixed(2)},\\; \\sigma_2 = ${m.sigma2.toFixed(2)},\\; \\tau_{\\max} = ${m.maxShear.toFixed(2)},\\; \\sigma_{\\text{vM}} = ${m.vonMises.toFixed(2)}$`,
+      detail: `θ_p = ${m.principalAngleDeg.toFixed(1)}° · von Mises = ${m.vonMises.toFixed(2)}`,
+    };
+  }
+  const lorMatch = q.match(/^lorentz\s+([-+\d.]+)$/i);
+  if (lorMatch) {
+    const l = computeLorentzTransform(Number(lorMatch[1]), 1, 0);
+    return {
+      kind: 'symbolic',
+      label: `Lorentz Factor (β = ${l.beta}c)`,
+      value: `γ = ${l.gamma.toFixed(5)} · Doppler = ${l.dopplerFactor.toFixed(4)}`,
+      insertText: `$\\gamma = ${l.gamma.toFixed(5)}$ at $\\beta = ${l.beta}$`,
     };
   }
 
