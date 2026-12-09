@@ -91,6 +91,12 @@ const engLabsMath = await loadTsModule('src/lib/engLabsMath.ts');
 const automataMath = await loadTsModule('src/lib/automataMath.ts');
 const voiceToLatex = await loadTsModule('src/lib/voiceToLatex.ts');
 const studyModes = await loadTsModule('src/lib/studyModes.ts');
+const frontmatter = await loadTsModule('src/lib/frontmatter.ts');
+const physicsEngines = await loadTsModule('src/lib/physicsEngines.ts');
+const csEngines = await loadTsModule('src/lib/csEngines.ts');
+const graphIntelligence = await loadTsModule('src/lib/graphIntelligence.ts');
+const examEngines = await loadTsModule('src/lib/examEngines.ts');
+const importers = await loadTsModule('src/lib/importers.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -1250,4 +1256,98 @@ test('SPEC-062, 075, 102, 112 (voiceToLatex & studyModes): spoken math, LaTeX->N
   const puz = studyModes.createDerivationPuzzle(['Step 1', 'Step 2', 'Step 3']);
   assert.ok(puz);
   assert.equal(studyModes.checkDerivationOrder(puz, ['Step 1', 'Step 2', 'Step 3']).correct, true);
+});
+
+test('SPEC-017 (frontmatter): parses and round-trips structured YAML frontmatter', () => {
+  const md = '---\ncourse: PHYS 301\nstatus: review\ntags: [quantum, midterm]\n---\n# Lecture 1\nBody';
+  const parsed = frontmatter.parseFrontmatter(md);
+  assert.equal(parsed.frontmatter?.course, 'PHYS 301');
+  assert.deepEqual(parsed.frontmatter?.tags, ['quantum', 'midterm']);
+  const out = frontmatter.serializeFrontmatter(parsed.frontmatter, parsed.body);
+  assert.ok(out.includes('course: PHYS 301') && out.includes('# Lecture 1'));
+});
+
+test('SPEC-035, 042, 050, 051, 059 (physicsEngines): dimensionless, Smith chart, beam, E-field & Hohmann transfer', () => {
+  const dim = physicsEngines.computeDimensionlessGroups({ velocity: 343, length: 1 });
+  assert.ok(Math.abs(dim.mach - 1) < 1e-6);
+
+  const sm = physicsEngines.computeSmithChartPoint(50, 0, 50);
+  assert.ok(Math.abs(sm.gammaMag) < 1e-6 && Math.abs(sm.vswr - 1) < 1e-4);
+
+  const beam = physicsEngines.computeBeamDiagrams(4, 100, 2);
+  assert.equal(beam.rA, 50);
+  assert.equal(beam.maxMomentNm, 100);
+
+  const ef = physicsEngines.computeElectricField2D([{ q: 1e-9, x: 0, y: 0 }], 1, 0);
+  assert.ok(ef.ex > 8 && ef.potentialV > 8);
+
+  const hoh = physicsEngines.computeHohmannTransfer(6678, 42164); // LEO to GEO
+  assert.ok(hoh.totalDeltaVKmS > 3.5 && hoh.totalDeltaVKmS < 4.5);
+});
+
+test('SPEC-055, 056, 060 (csEngines): CPU cache LRU, sort benchmarks & toy RSA encrypt/decrypt', () => {
+  const c = csEngines.simulateCpuCache({ addresses: [0, 64, 0, 64], numSets: 4, ways: 2, blockSizeBytes: 64 });
+  assert.equal(c.hits, 2);
+  assert.equal(c.misses, 2);
+
+  const s = csEngines.benchmarkSorts([5, 1, 4, 2, 8]);
+  assert.deepEqual(s.insertion.sorted, [1, 2, 4, 5, 8]);
+  assert.deepEqual(s.merge.sorted, [1, 2, 4, 5, 8]);
+
+  const rsa = csEngines.generateToyRsaKeys(61, 53, 17);
+  assert.ok(rsa);
+  const cipher = rsa.encrypt(65);
+  assert.equal(rsa.decrypt(cipher), 65);
+});
+
+test('SPEC-083, 088, 092, 098 (graphIntelligence): shortest path, drift detector, smart query & orphan rescue', () => {
+  const notes = [
+    { id: '1', title: 'Vectors', folder: 'Math', updatedAt: 'Now', tags: ['exam'], content: 'See [[Matrices]]. **Norm**: length of vector. $v$' },
+    { id: '2', title: 'Matrices', folder: 'Math', updatedAt: 'Now', tags: [], content: 'Leads to [[SVD]]. **Norm**: Frobenius matrix size.' },
+    { id: '3', title: 'SVD', folder: 'Math', updatedAt: 'Now', tags: ['exam'], content: 'Singular value decomposition of matrices and vectors.' },
+    { id: '4', title: 'OrphanNote', folder: 'Math', updatedAt: 'Now', tags: [], content: 'Singular value decomposition of matrices.' },
+  ];
+  assert.deepEqual(graphIntelligence.findShortestLearningPath(notes, 'Vectors', 'SVD'), ['Vectors', 'Matrices', 'SVD']);
+  assert.equal(graphIntelligence.detectDefinitionDrift(notes).length, 1);
+  assert.equal(graphIntelligence.evaluateSmartQuery(notes, 'tag:#exam AND has:equation').length, 1);
+  const rescue = graphIntelligence.suggestLinksForOrphan(notes[3], notes, 2);
+  assert.equal(rescue[0].title, 'SVD');
+});
+
+test('SPEC-105, 109, 113, 115 (examEngines): mistake causes, cram deck, readiness score & leeches', () => {
+  const causes = examEngines.summarizeMistakeCauses([
+    { id: '1', course: 'PHYS', topic: 'Gauss', cause: 'sign-error', loggedAt: 1 },
+    { id: '2', course: 'PHYS', topic: 'Ampere', cause: 'sign-error', loggedAt: 2 },
+  ]);
+  assert.equal(causes['sign-error'], 2);
+
+  const cram = examEngines.selectCramDeck([{ tags: ['midterm-1'] }, { tags: ['final'] }], '#midterm-1');
+  assert.equal(cram.length, 1);
+
+  const ready = examEngines.computeExamReadinessScore({ cards: [], unresolvedReviewFlags: 0, recentQuizAccuracy: 0.9 });
+  assert.ok(ready.score >= 60);
+
+  const leeches = examEngines.detectLeechCards([{ lapses: 5 }, { lapses: 1 }], 4);
+  assert.equal(leeches.length, 1);
+});
+
+test('SPEC-129, 130, 150, 151 (importers): Notion UUID cleaner, Roam JSON, flavor adapter & 2-col cheat sheet', () => {
+  const notion = importers.cleanNotionExportMarkdown(
+    'Quantum Notes 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d.md',
+    'See [Wave](Wave%201a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d.md)'
+  );
+  assert.equal(notion.title, 'Quantum Notes');
+  assert.ok(notion.markdown.includes('[[Wave]]'));
+
+  const roam = importers.convertRoamPageToMarkdown({
+    title: 'Daily',
+    children: [{ string: '{{[[TODO]]}} Study SVD', children: [{ string: 'Review proof' }] }],
+  });
+  assert.ok(roam.includes('- [ ] Study SVD') && roam.includes('  - Review proof'));
+
+  const gh = importers.adaptMarkdownFlavor('See [[SVD]]\n:::artifact ode', 'github');
+  assert.ok(gh.includes('See SVD') && gh.includes('/ode'));
+
+  const sheet = importers.buildTwoColumnCheatSheetHtml('Midterm 1', [{ heading: 'Kinematics', items: ['v = v0 + at'] }]);
+  assert.ok(sheet.includes('column-count: 2') && sheet.includes('Kinematics'));
 });
