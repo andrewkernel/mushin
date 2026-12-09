@@ -35,6 +35,8 @@ import {
   integrateRk4Bidirectional,
   ODE_PRESETS,
 } from '../lib/odeMath';
+import { computeThermoAnalysis, VDW_GASES, type VanDerWaalsGas } from '../lib/thermoMath';
+import { computeBodeResponse, type BodeFilterKind } from '../lib/bodeMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -3085,6 +3087,288 @@ export const OdeArtifact: React.FC<ArtifactProps> = ({ onExport, initialExpr }) 
               : 'Enter a valid expression in x and y (e.g. x - y, cos(x) - 0.5*y).'}
           </span>
           <span className="mono">RK4 h = 0.05</span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const ThermoArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [gasId, setGasId] = useState<VanDerWaalsGas['id']>('co2');
+  const [tempHotK, setTempHotK] = useState(320);
+  const [tempColdK, setTempColdK] = useState(250);
+  const [moles, setMoles] = useState(1.0);
+
+  const analysis = useMemo(
+    () => computeThermoAnalysis({ gasId, tempHotK, tempColdK, moles }),
+    [gasId, tempHotK, tempColdK, moles]
+  );
+
+  const W = 480;
+  const H = 190;
+  const pad = 28;
+  const vMin = analysis.points[0]?.v ?? 0.1;
+  const vMax = analysis.points[analysis.points.length - 1]?.v ?? 1.6;
+  const pMax = Math.max(10, analysis.maxPressure);
+
+  const mapX = (v: number) => pad + ((v - vMin) / Math.max(0.001, vMax - vMin)) * (W - pad * 2);
+  const mapY = (p: number) => H - pad - (Math.min(p, pMax) / pMax) * (H - pad * 2);
+
+  const idealPath = analysis.points
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'}${mapX(pt.v).toFixed(1)},${mapY(pt.pIdeal).toFixed(1)}`)
+    .join(' ');
+  const vdwPath = analysis.points
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'}${mapX(pt.v).toFixed(1)},${mapY(pt.pVdw).toFixed(1)}`)
+    .join(' ');
+
+  return (
+    <div className="shell-outer">
+      <div className="shell-inner p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] uppercase tracking-[0.06em] fw-510 text-[var(--fg)]">
+              Thermodynamics P–V Isotherm &amp; Carnot Lab
+            </span>
+            <div className="flex items-center gap-1">
+              {VDW_GASES.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setGasId(g.id)}
+                  className={`px-2 py-0.5 rounded-[5px] text-[10.5px] mono cursor-pointer ${
+                    gasId === g.id
+                      ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                      : 'bg-[var(--bg)] border border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]'
+                  }`}
+                >
+                  {g.formula}
+                </button>
+              ))}
+            </div>
+          </div>
+          {onExport && (
+            <button
+              type="button"
+              onClick={onExport}
+              className="btn-quiet text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[184px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1={pad} y1={H - pad} x2={W - pad} y2={H - pad} stroke="var(--border)" strokeWidth="1" />
+          <line x1={pad} y1={pad} x2={pad} y2={H - pad} stroke="var(--border)" strokeWidth="1" />
+          <path d={idealPath} fill="none" stroke="var(--muted)" strokeDasharray="4 4" strokeWidth="1.6" />
+          <path d={vdwPath} fill="none" stroke="var(--accent)" strokeWidth="2.4" strokeLinecap="round" />
+          <text x={W - pad} y={H - 8} textAnchor="end" fontSize="9.5" fill="var(--meta)" className="mono">
+            Volume V ({vMin.toFixed(2)}–{vMax.toFixed(2)} L)
+          </text>
+          <text x={pad + 6} y={pad + 8} fontSize="9.5" fill="var(--meta)" className="mono">
+            P (0–{pMax.toFixed(0)} atm)
+          </text>
+        </svg>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+          <label className="space-y-1">
+            <div className="flex justify-between mono text-[var(--muted)]">
+              <span>Hot Reservoir Tₕ</span>
+              <span className="text-[var(--fg)]">{tempHotK} K</span>
+            </div>
+            <input
+              type="range"
+              min={150}
+              max={800}
+              step={5}
+              value={tempHotK}
+              onChange={(e) => setTempHotK(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between mono text-[var(--muted)]">
+              <span>Cold Sink Tᶜ</span>
+              <span className="text-[var(--fg)]">{tempColdK} K</span>
+            </div>
+            <input
+              type="range"
+              min={50}
+              max={Math.max(60, tempHotK - 10)}
+              step={5}
+              value={Math.min(tempColdK, tempHotK - 10)}
+              onChange={(e) => setTempColdK(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between mono text-[var(--muted)]">
+              <span>Moles n</span>
+              <span className="text-[var(--fg)]">{moles.toFixed(1)} mol</span>
+            </div>
+            <input
+              type="range"
+              min={0.5}
+              max={3.0}
+              step={0.1}
+              value={moles}
+              onChange={(e) => setMoles(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 mono text-[11px]">
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">CARNOT η = 1 − Tᶜ/Tₕ</div>
+            <div className="text-[var(--accent)] fw-510">{(analysis.carnotEfficiency * 100).toFixed(1)}%</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">ISOTHERMAL WORK W</div>
+            <div className="text-[var(--fg)] fw-510">{(analysis.isothermalWorkJ / 1000).toFixed(2)} kJ</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">REGIME (T_c = {analysis.gas.tc} K)</div>
+            <div className="text-[var(--fg)] fw-510">{analysis.subcritical ? 'Subcritical' : 'Supercritical'}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const BodeArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [kind, setKind] = useState<BodeFilterKind>('lowpass2');
+  const [cutoffHz, setCutoffHz] = useState(100);
+  const [damping, setDamping] = useState(0.35);
+
+  const bode = useMemo(
+    () => computeBodeResponse({ kind, cutoffHz, damping }),
+    [kind, cutoffHz, damping]
+  );
+
+  const W = 480;
+  const H = 128;
+  const pad = 26;
+  const logMin = bode.points[0]?.logFreq ?? 0;
+  const logMax = bode.points[bode.points.length - 1]?.logFreq ?? 4;
+  const mapX = (lf: number) => pad + ((lf - logMin) / Math.max(0.01, logMax - logMin)) * (W - pad * 2);
+  const mapMagY = (db: number) => {
+    const clamped = Math.max(-60, Math.min(20, db));
+    return H - pad - ((clamped + 60) / 80) * (H - pad * 2);
+  };
+  const mapPhaseY = (deg: number) => {
+    const clamped = Math.max(-180, Math.min(90, deg));
+    return H - pad - ((clamped + 180) / 270) * (H - pad * 2);
+  };
+
+  const magPath = bode.points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${mapX(p.logFreq).toFixed(1)},${mapMagY(p.magDb).toFixed(1)}`)
+    .join(' ');
+  const phasePath = bode.points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${mapX(p.logFreq).toFixed(1)},${mapPhaseY(p.phaseDeg).toFixed(1)}`)
+    .join(' ');
+
+  return (
+    <div className="shell-outer">
+      <div className="shell-inner p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] uppercase tracking-[0.06em] fw-510 text-[var(--fg)]">
+              Signals &amp; Control Bode Plot Lab
+            </span>
+            <div className="flex items-center gap-1 flex-wrap">
+              {(
+                [
+                  ['lowpass1', '1st LP'],
+                  ['highpass1', '1st HP'],
+                  ['lowpass2', '2nd RLC LP'],
+                  ['bandpass2', '2nd Bandpass'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setKind(id)}
+                  className={`px-2 py-0.5 rounded-[5px] text-[10.5px] cursor-pointer ${
+                    kind === id
+                      ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                      : 'bg-[var(--bg)] border border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {onExport && (
+            <button
+              type="button"
+              onClick={onExport}
+              className="btn-quiet text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[126px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <line x1={pad} y1={mapMagY(0)} x2={W - pad} y2={mapMagY(0)} stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
+            <line x1={mapX(Math.log10(cutoffHz))} y1={pad} x2={mapX(Math.log10(cutoffHz))} y2={H - pad} stroke="var(--border-soft)" strokeWidth="1" />
+            <path d={magPath} fill="none" stroke="var(--accent)" strokeWidth="2.2" strokeLinecap="round" />
+            <text x={pad + 4} y={pad + 8} fontSize="9.5" fill="var(--meta)" className="mono">
+              Magnitude |H(jω)| (dB)
+            </text>
+            <text x={W - pad} y={H - 7} textAnchor="end" fontSize="9.5" fill="var(--meta)" className="mono">
+              f_c = {cutoffHz} Hz
+            </text>
+          </svg>
+
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[126px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <line x1={pad} y1={mapPhaseY(0)} x2={W - pad} y2={mapPhaseY(0)} stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
+            <line x1={mapX(Math.log10(cutoffHz))} y1={pad} x2={mapX(Math.log10(cutoffHz))} y2={H - pad} stroke="var(--border-soft)" strokeWidth="1" />
+            <path d={phasePath} fill="none" stroke="#10b981" strokeWidth="2.2" strokeLinecap="round" />
+            <text x={pad + 4} y={pad + 8} fontSize="9.5" fill="var(--meta)" className="mono">
+              Phase ∠H(jω) (deg)
+            </text>
+            <text x={W - pad} y={H - 7} textAnchor="end" fontSize="9.5" fill="var(--meta)" className="mono">
+              Q = {bode.qFactor.toFixed(2)} · Peak {bode.resonantPeakDb.toFixed(1)} dB
+            </text>
+          </svg>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+          <label className="space-y-1">
+            <div className="flex justify-between mono text-[var(--muted)]">
+              <span>Cutoff / Natural Freq f_c</span>
+              <span className="text-[var(--fg)]">{cutoffHz} Hz</span>
+            </div>
+            <input
+              type="range"
+              min={10}
+              max={1000}
+              step={10}
+              value={cutoffHz}
+              onChange={(e) => setCutoffHz(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between mono text-[var(--muted)]">
+              <span>Damping Ratio ζ</span>
+              <span className="text-[var(--fg)]">{damping.toFixed(2)}</span>
+            </div>
+            <input
+              type="range"
+              min={0.1}
+              max={1.5}
+              step={0.05}
+              value={damping}
+              onChange={(e) => setDamping(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
         </div>
       </div>
     </div>

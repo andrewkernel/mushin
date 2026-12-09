@@ -18,6 +18,7 @@ import {
   toggleListStyle,
 } from '../lib/textTransforms';
 import { ambientAudio, type AmbientMode } from '../lib/ambientAudio';
+import { exportVaultBibtex, extractVaultCitations } from '../lib/citations';
 import {
   exportFormulaIndexMarkdown,
   extractVaultFormulaIndex,
@@ -252,6 +253,20 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
         label: 'Open Vault Formula & Theorem Index (⌘⇧E)',
         group: 'STEM',
         run: () => setFormulaIndexOpen(true),
+      },
+      {
+        label: 'Copy Vault Bibliography (.bib from DOIs, arXiv & [@keys])',
+        group: 'STEM',
+        run: () => {
+          const refs = extractVaultCitations(notes);
+          const bib = exportVaultBibtex(refs);
+          void navigator.clipboard?.writeText(bib);
+          showToast(
+            refs.length > 0
+              ? `Copied ${refs.length} BibTeX citation(s) to clipboard`
+              : 'No DOIs, arXiv IDs, or [@keys] found in vault yet'
+          );
+        },
       },
       { label: 'Show Keyboard Shortcuts Cheat Sheet (⌘/)', group: 'Help', run: () => setShortcutsModalOpen(true) },
       { label: 'Manage ChatGPT / Codex Subscription Auth', group: 'AI', run: () => setCodexModalOpen(true) },

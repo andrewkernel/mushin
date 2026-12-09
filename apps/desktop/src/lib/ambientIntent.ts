@@ -129,6 +129,18 @@ const ARTIFACT_RULES: ArtifactRule[] = [
     pattern: /\b(?:slope\s+field|direction\s+field|differential\s+equation|dy\/dx|ode|runge[- ]kutta|rk4)\b/i,
   },
   {
+    id: 'thermo',
+    title: 'Insert Thermodynamics P–V & Carnot Lab',
+    subtitle: 'Ideal vs Van der Waals isotherms & Carnot efficiency',
+    pattern: /\b(?:isotherm|carnot|van\s+der\s+waals|pv\s+diagram|thermodynamics)\b/i,
+  },
+  {
+    id: 'bode',
+    title: 'Insert Signals & Control Bode Plot Lab',
+    subtitle: 'Interactive magnitude (dB) & phase (°) frequency response',
+    pattern: /\b(?:bode\s+plot|transfer\s+function|low[- ]pass|high[- ]pass|damping\s+ratio|resonant\s+frequency)\b/i,
+  },
+  {
     id: 'plot',
     title: 'Insert Function Plotter',
     subtitle: 'Interactive 2D f(x) curve plotter',

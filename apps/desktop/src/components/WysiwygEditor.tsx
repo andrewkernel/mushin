@@ -45,6 +45,7 @@ import {
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { MathBlock } from './MathText';
 import {
+  BodeArtifact,
   CalculusArtifact,
   ChemArtifact,
   CircuitArtifact,
@@ -65,6 +66,7 @@ import {
   StatsArtifact,
   Surface3DArtifact,
   SvdArtifact,
+  ThermoArtifact,
   TruthTableArtifact,
   UnitsArtifact,
   VectorFieldArtifact,
@@ -152,7 +154,7 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
     }
 
     // 1. Embedded Interactive Artifact directive: :::artifact <kind> [optional expr]
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats|ode)(?:\s+(.+))?$/i);
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats|ode|thermo|bode)(?:\s+(.+))?$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -180,7 +182,9 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'units'
             | 'truth'
             | 'stats'
-            | 'ode',
+            | 'ode'
+            | 'thermo'
+            | 'bode',
           artifactExpr: (artifactMatch[2] ?? '').trim(),
         },
       });
@@ -464,7 +468,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats', 'ode'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats', 'ode', 'thermo', 'bode'].includes(rawKind)
           ? rawKind
           : 'projectile';
         const rawExpr = String(block.attrs?.artifactExpr ?? '').trim();
@@ -784,6 +788,22 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <TrendingUp className="w-4 h-4" />,
   },
   {
+    id: 'thermo',
+    command: '/thermo',
+    title: 'Thermodynamics P–V & Carnot Lab',
+    description: 'Ideal vs Van der Waals isotherms, Carnot efficiency & work',
+    keywords: ['thermo', 'pv', 'isotherm', 'carnot', 'vdw', 'gas', 'entropy', 'artifact'],
+    icon: <Waves className="w-4 h-4" />,
+  },
+  {
+    id: 'bode',
+    command: '/bode',
+    title: 'Signals & Control Bode Plot Lab',
+    description: 'Magnitude (dB) & Phase (°) response for 1st/2nd-order filters',
+    keywords: ['bode', 'filter', 'transfer', 'rlc', 'control', 'dsp', 'resonance', 'artifact'],
+    icon: <SlidersHorizontal className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -963,6 +983,10 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <StatsArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'ode' ? (
         <OdeArtifact initialExpr={rawExpr || undefined} onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'thermo' ? (
+        <ThermoArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'bode' ? (
+        <BodeArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -2408,6 +2432,26 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'ode' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'thermo': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'thermo' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'bode': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'bode' } },
             { type: 'paragraph' },
           ])
           .run();

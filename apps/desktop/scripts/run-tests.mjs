@@ -70,6 +70,8 @@ const statsMath = await loadTsModule('src/lib/statsMath.ts');
 const draftJournal = await loadTsModule('src/lib/draftJournal.ts');
 const odeMath = await loadTsModule('src/lib/odeMath.ts');
 const formulaIndex = await loadTsModule('src/lib/formulaIndex.ts');
+const thermoMath = await loadTsModule('src/lib/thermoMath.ts');
+const bodeMath = await loadTsModule('src/lib/bodeMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -959,4 +961,46 @@ test('formulaIndex: extracts equations, theorems & exam hints across vault while
   const md = formulaIndex.exportFormulaIndexMarkdown(entries);
   assert.ok(md.includes('Master Vault Formula & Theorem Index'));
   assert.ok(md.includes('\\varepsilon_0'));
+});
+
+test('thermoMath: computes Ideal vs Van der Waals isotherms, Carnot efficiency & isothermal work', () => {
+  const res = thermoMath.computeThermoAnalysis({
+    gasId: 'co2',
+    tempHotK: 400,
+    tempColdK: 200,
+    moles: 1,
+  });
+  assert.equal(res.points.length, 64);
+  assert.ok(Math.abs(res.carnotEfficiency - 0.5) < 1e-9);
+  assert.equal(res.subcritical, false);
+  assert.ok(res.isothermalWorkJ > 0);
+});
+
+test('bodeMath: computes 1st-order -3 dB cutoff and 2nd-order resonant Q-factor accurately', () => {
+  const lp1 = bodeMath.computeBodeResponse({ kind: 'lowpass1', cutoffHz: 100, damping: 0.707, samples: 81 });
+  // Midpoint of 2 decades below..2 decades above is exact cutoff frequency (100 Hz)
+  const mid = lp1.points[40];
+  assert.ok(Math.abs(mid.freqHz - 100) < 1e-6);
+  assert.ok(Math.abs(mid.magDb - -3.0103) < 0.02);
+  assert.ok(Math.abs(mid.phaseDeg - -45) < 0.1);
+
+  const lp2 = bodeMath.computeBodeResponse({ kind: 'lowpass2', cutoffHz: 100, damping: 0.25 });
+  assert.ok(Math.abs(lp2.qFactor - 2) < 1e-9);
+  assert.ok(lp2.resonantPeakDb > 5);
+});
+
+test('citations: extracts deduplicated arXiv IDs, DOIs, and [@keys] into BibTeX across vault', () => {
+  const refs = citations.extractVaultCitations([
+    { title: 'Note A', content: 'See arXiv:2301.07041 and DOI 10.1038/s41586-020-2649-2 and [@feynman1965].' },
+    { title: 'Note B', content: 'Re-citing arXiv:2301.07041 here.' },
+  ]);
+  assert.equal(refs.length, 3);
+  const arxivRef = refs.find((r) => r.kind === 'arxiv');
+  assert.ok(arxivRef);
+  assert.deepEqual(arxivRef.citedInNotes, ['Note A', 'Note B']);
+
+  const bib = citations.exportVaultBibtex(refs);
+  assert.ok(bib.includes('2301.07041'));
+  assert.ok(bib.includes('10.1038/s41586-020-2649-2'));
+  assert.ok(bib.includes('@misc{feynman1965'));
 });
