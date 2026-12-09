@@ -5,6 +5,7 @@ import { parseDiagramDsl } from '../lib/diagramParser';
 import { DEFAULT_COMPUTE_SCRIPT, evaluateComputeCell } from '../lib/computeCell';
 import { analyzeMatrix2x2 } from '../lib/matrixMath';
 import { analyzeCalculusFn } from '../lib/calculusMath';
+import { analyzeRcCircuit } from '../lib/circuitMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -1451,6 +1452,99 @@ export const CalculusArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
           ) : (
             <span className="text-red-400">{analysis.error}</span>
           )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+
+export const CircuitArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [resOhm, setResOhm] = useState(1000);
+  const [capUf, setCapUf] = useState(22);
+  const [volts, setVolts] = useState(5);
+
+  const rc = useMemo(() => analyzeRcCircuit(resOhm, capUf, volts, 80), [resOhm, capUf, volts]);
+
+  const { chargePath, dischargePath, tauX } = useMemo(() => {
+    const w = 520;
+    const h = 172;
+    const padX = 28;
+    const padY = 18;
+    const tMax = rc.chargingCurve[rc.chargingCurve.length - 1]?.tMs || 1;
+    const sx = (t: number) => padX + (t / tMax) * (w - padX * 2);
+    const sy = (v: number) => h - padY - (v / Math.max(0.1, volts * 1.08)) * (h - padY * 2);
+
+    return {
+      chargePath: `M ${rc.chargingCurve.map((p) => `${sx(p.tMs).toFixed(1)},${sy(p.vCap).toFixed(1)}`).join(' L ')}`,
+      dischargePath: `M ${rc.dischargingCurve.map((p) => `${sx(p.tMs).toFixed(1)},${sy(p.vCap).toFixed(1)}`).join(' L ')}`,
+      tauX: sx(rc.tauSec * 1000),
+    };
+  }, [rc, volts]);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">RC Circuit Step &amp; Filter Lab</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        {onExport && (
+          <button
+            onClick={onExport}
+            className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+          >
+            <Download className="w-3 h-3" />
+            <span>Export</span>
+          </button>
+        )}
+      </div>
+
+      <div className="shell-inner p-3 space-y-3">
+        <svg viewBox="0 0 520 172" className="w-full h-[172px] rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1="28" y1="154" x2="492" y2="154" stroke="var(--border)" />
+          <line x1={tauX} y1="18" x2={tauX} y2="154" stroke="var(--border)" strokeDasharray="3 3" />
+          <text x={tauX + 5} y="30" fill="var(--meta)" fontSize="10" fontFamily="ui-monospace, monospace">
+            τ = {(rc.tauSec * 1000).toFixed(1)} ms
+          </text>
+          <path d={dischargePath} fill="none" stroke="var(--muted)" strokeWidth="1.6" strokeDasharray="4 4" />
+          <path d={chargePath} fill="none" stroke="var(--accent)" strokeWidth="2.2" />
+        </svg>
+
+        <div className="grid grid-cols-3 gap-2.5 text-[11.5px]">
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>R (Ω)</span>
+              <span className="mono text-[var(--fg)]">{resOhm} Ω</span>
+            </div>
+            <input type="range" min={100} max={10000} step={100} value={resOhm} onChange={(e) => setResOhm(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>C (µF)</span>
+              <span className="mono text-[var(--fg)]">{capUf} µF</span>
+            </div>
+            <input type="range" min={1} max={100} step={1} value={capUf} onChange={(e) => setCapUf(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Vₛ (V)</span>
+              <span className="mono text-[var(--fg)]">{volts} V</span>
+            </div>
+            <input type="range" min={1} max={24} step={1} value={volts} onChange={(e) => setVolts(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-soft)] mono text-[11px] text-[var(--muted)]">
+          <span>
+            τ = <strong className="text-[var(--accent)]">{(rc.tauSec * 1000).toFixed(2)} ms</strong> · f꜀ ={' '}
+            <strong className="text-[var(--fg)]">{rc.cutoffHz.toFixed(2)} Hz</strong>
+          </span>
+          <span>
+            Iₘₐₓ = {rc.maxCurrentMa.toFixed(2)} mA · E = {rc.storedEnergyMj.toFixed(3)} mJ
+          </span>
         </div>
       </div>
     </div>

@@ -39,6 +39,7 @@ const unitConverter = await loadTsModule('src/lib/unitConverter.ts');
 const citations = await loadTsModule('src/lib/citations.ts');
 const calculusMath = await loadTsModule('src/lib/calculusMath.ts');
 const vaultStats = await loadTsModule('src/lib/vaultStats.ts');
+const circuitMath = await loadTsModule('src/lib/circuitMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -368,4 +369,12 @@ test('vaultStats: aggregates notes, folders, words, equations & artifacts', () =
   assert.equal(s.noteCount, sampleVault.SAMPLE_NOTES.length);
   assert.ok(s.wordCount > 100);
   assert.ok(s.equationCount >= 3);
+});
+
+test('circuitMath: computes RC time constant, cutoff frequency & stored energy', () => {
+  const rc = circuitMath.analyzeRcCircuit(1000, 10, 5);
+  assert.ok(Math.abs(rc.tauSec - 0.01) < 1e-9);
+  assert.ok(Math.abs(rc.cutoffHz - 1 / (2 * Math.PI * 0.01)) < 1e-4);
+  assert.ok(Math.abs(rc.maxCurrentMa - 5) < 1e-6);
+  assert.ok(Math.abs(rc.storedEnergyMj - 0.125) < 1e-6);
 });

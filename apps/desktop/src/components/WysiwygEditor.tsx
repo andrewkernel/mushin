@@ -44,6 +44,7 @@ import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { MathBlock } from './MathText';
 import {
   CalculusArtifact,
+  CircuitArtifact,
   ComputeCellArtifact,
   DiagramArtifact,
   FourierArtifact,
@@ -135,8 +136,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -150,7 +151,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'fourier'
             | 'prob'
             | 'matrix'
-            | 'calc',
+            | 'calc'
+            | 'circuit',
         },
       });
       i++;
@@ -376,7 +378,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit'].includes(rawKind)
           ? rawKind
           : 'projectile';
         out.push(`:::artifact ${kind}`);
@@ -554,6 +556,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <TrendingUp className="w-4 h-4" />,
   },
   {
+    id: 'circuit',
+    command: '/circuit',
+    title: 'RC Circuit Step & Filter Lab',
+    description: 'Interactive τ = RC charging/discharging, cutoff f_c & energy',
+    keywords: ['circuit', 'rc', 'resistor', 'capacitor', 'ee', 'physics', 'filter', 'artifact'],
+    icon: <SlidersHorizontal className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -704,6 +714,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <MatrixArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'calc' ? (
         <CalculusArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'circuit' ? (
+        <CircuitArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1528,6 +1540,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'calc' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'circuit': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'circuit' } },
             { type: 'paragraph' },
           ])
           .run();
