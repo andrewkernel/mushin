@@ -19,6 +19,54 @@ if (process.platform === 'win32') {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let activeVaultWatcher: fsSync.FSWatcher | null = null;
+let vaultWatchDebounce: NodeJS.Timeout | null = null;
+let lastInternalWriteAt = 0;
+
+function stopVaultWatcher() {
+  if (vaultWatchDebounce) {
+    clearTimeout(vaultWatchDebounce);
+    vaultWatchDebounce = null;
+  }
+  if (activeVaultWatcher) {
+    try {
+      activeVaultWatcher.close();
+    } catch {
+      // ignore
+    }
+    activeVaultWatcher = null;
+  }
+}
+
+function startVaultWatcher(folderPath: string) {
+  stopVaultWatcher();
+  if (!folderPath || !fsSync.existsSync(folderPath)) return;
+  try {
+    activeVaultWatcher = fsSync.watch(
+      folderPath,
+      { recursive: process.platform === 'darwin' || process.platform === 'win32' },
+      (_eventType, filename) => {
+        if (!filename || !filename.endsWith('.md')) return;
+        // Ignore our own writes within 600ms
+        if (Date.now() - lastInternalWriteAt < 600) return;
+        if (vaultWatchDebounce) clearTimeout(vaultWatchDebounce);
+        vaultWatchDebounce = setTimeout(async () => {
+          if (!mainWindow || mainWindow.isDestroyed()) return;
+          const files = await scanMarkdownFiles(folderPath).catch(() => null);
+          if (files && files.length > 0 && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('vault:external-change', {
+              folderPath,
+              name: path.basename(folderPath),
+              files,
+            });
+          }
+        }, 450);
+      }
+    );
+  } catch {
+    // non-fatal on platforms where recursive watch is unsupported
+  }
+}
 
 function resolveAppIconPath(): string | null {
   const candidates = [
@@ -136,6 +184,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  stopVaultWatcher();
   shutdownCodexAgent();
 });
 
@@ -146,6 +195,7 @@ app.on('window-all-closed', () => {
 // ─── Secure Vault & Export IPC ──────────────────────────────────────────
 
 async function writeFileAtomic(filePath: string, content: string): Promise<void> {
+  lastInternalWriteAt = Date.now();
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tmpPath, content, 'utf8');
   await fs.rename(tmpPath, filePath);
@@ -160,6 +210,7 @@ ipcMain.handle('vault:open-folder', async () => {
   if (result.canceled || result.filePaths.length === 0) return null;
   const folderPath = result.filePaths[0];
   const files = await scanMarkdownFiles(folderPath);
+  startVaultWatcher(folderPath);
   return { folderPath, name: path.basename(folderPath), files };
 });
 
@@ -168,6 +219,7 @@ ipcMain.handle('vault:load-folder', async (_evt, folderPath: string) => {
   const stat = await fs.stat(folderPath).catch(() => null);
   if (!stat?.isDirectory()) return null;
   const files = await scanMarkdownFiles(folderPath);
+  startVaultWatcher(folderPath);
   return { folderPath, name: path.basename(folderPath), files };
 });
 

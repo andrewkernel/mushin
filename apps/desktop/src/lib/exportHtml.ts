@@ -719,10 +719,51 @@ function buildPlotArtifactMarkup(): string {
   </section>`;
 }
 
+function buildFourierArtifactMarkup(): string {
+  return `
+  <section class="shell-outer artifact-card" id="mushin-fourier-sim" aria-label="Fourier Series Synthesizer">
+    <div class="shell-header">
+      <div class="shell-title-group">
+        <span class="shell-title">Fourier Series Synthesizer</span>
+        <span class="pill-tag mono">Interactive Artifact</span>
+      </div>
+      <div class="shell-actions">
+        <button type="button" class="btn-chip sm fourier-wave active" data-wave="square">Square</button>
+        <button type="button" class="btn-chip sm fourier-wave" data-wave="sawtooth">Sawtooth</button>
+        <button type="button" class="btn-chip sm fourier-wave" data-wave="triangle">Triangle</button>
+      </div>
+    </div>
+    <div class="shell-inner">
+      <div class="svg-stage">
+        <svg viewBox="0 0 520 176" class="sim-svg">
+          <line x1="24" y1="88" x2="496" y2="88" stroke="var(--border)" stroke-dasharray="3 4" />
+          <path id="fourier-target" fill="none" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="4 4" />
+          <path id="fourier-approx" fill="none" stroke="var(--accent)" stroke-width="2.2" />
+        </svg>
+      </div>
+      <div class="sliders-grid-3" style="grid-template-columns:1fr 1fr;margin-top:12px;">
+        <label class="slider-field">
+          <div class="slider-head"><span>Harmonics (N)</span><span class="mono" id="fourier-n-val">5</span></div>
+          <input type="range" id="fourier-n" min="1" max="15" step="1" value="5" />
+        </label>
+        <label class="slider-field">
+          <div class="slider-head"><span>Frequency (ω)</span><span class="mono" id="fourier-w-val">1×</span></div>
+          <input type="range" id="fourier-w" min="1" max="4" step="1" value="1" />
+        </label>
+      </div>
+      <div class="mono" style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:10px;">
+        <span id="fourier-eq">Fourier partial sum</span>
+        <span id="fourier-rms" style="color:var(--fg);">RMS Error: 0.000</span>
+      </div>
+    </div>
+  </section>`;
+}
+
 function buildInlineInteractiveScript(
   hasProjectile: boolean,
   hasSvd: boolean,
   hasPlot: boolean,
+  hasFourier: boolean,
   mindMapData: { title: string; folder: string; backlinks: string[]; headings: ExtractedHeading[] }
 ): string {
   const parts: string[] = [];
@@ -1368,6 +1409,64 @@ function buildInlineInteractiveScript(
 `);
   }
 
+  if (hasFourier) {
+    parts.push(`
+  (function() {
+    var root = document.getElementById('mushin-fourier-sim');
+    if (!root) return;
+    var wave = 'square';
+    var nEl = document.getElementById('fourier-n');
+    var wEl = document.getElementById('fourier-w');
+    function updateFourier() {
+      var N = Number(nEl.value) || 5;
+      var freq = Number(wEl.value) || 1;
+      document.getElementById('fourier-n-val').textContent = String(N);
+      document.getElementById('fourier-w-val').textContent = freq + '×';
+      var steps = 160, tPts = [], aPts = [], sqErr = 0;
+      for (var i = 0; i <= steps; i++) {
+        var xNorm = (i / steps) * 2 * Math.PI * freq;
+        var sx = 24 + (i / steps) * 472;
+        var phase = ((xNorm % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        var ideal = wave === 'square' ? (phase < Math.PI ? 1 : -1)
+          : wave === 'sawtooth' ? (1 - phase / Math.PI)
+          : (phase < Math.PI ? (-1 + 2 * phase / Math.PI) : (3 - 2 * phase / Math.PI));
+        var sum = 0;
+        for (var k = 1; k <= N; k++) {
+          if (wave === 'square') {
+            var n = 2 * k - 1;
+            sum += (4 / (Math.PI * n)) * Math.sin(n * xNorm);
+          } else if (wave === 'sawtooth') {
+            sum += (2 / (Math.PI * k)) * Math.sin(k * xNorm);
+          } else {
+            var nt = 2 * k - 1;
+            var sgn = k % 2 === 1 ? -1 : 1;
+            sum += (sgn * 8 * Math.cos(nt * xNorm)) / (Math.PI * Math.PI * nt * nt);
+          }
+        }
+        sqErr += (ideal - sum) * (ideal - sum);
+        tPts.push(sx.toFixed(1) + ',' + (88 - ideal * 56).toFixed(1));
+        aPts.push(sx.toFixed(1) + ',' + (88 - sum * 56).toFixed(1));
+      }
+      document.getElementById('fourier-target').setAttribute('d', 'M ' + tPts.join(' L '));
+      document.getElementById('fourier-approx').setAttribute('d', 'M ' + aPts.join(' L '));
+      document.getElementById('fourier-rms').textContent = 'RMS Error: ' + Math.sqrt(sqErr / (steps + 1)).toFixed(3);
+      document.getElementById('fourier-eq').textContent = wave.toUpperCase() + ' · N = ' + N + ' harmonics · ω = ' + freq + '×';
+    }
+    root.querySelectorAll('.fourier-wave').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        wave = btn.getAttribute('data-wave') || 'square';
+        root.querySelectorAll('.fourier-wave').forEach(function(b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        updateFourier();
+      });
+    });
+    nEl.addEventListener('input', updateFourier);
+    wEl.addEventListener('input', updateFourier);
+    updateFourier();
+  })();
+`);
+  }
+
   parts.push('})();');
   return parts.join('\n');
 }
@@ -1391,6 +1490,10 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     lowerContent.includes(':::artifact plot') ||
     lowerContent.includes('<!-- artifact:plot') ||
     lowerContent.includes('/plot');
+  const hasFourier =
+    lowerContent.includes(':::artifact fourier') ||
+    lowerContent.includes('<!-- artifact:fourier') ||
+    lowerContent.includes('/fourier');
 
   const exportDate = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
@@ -1437,7 +1540,7 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     ? 'background-image: radial-gradient(circle at 18% 12%, rgba(192,132,252,0.10), transparent 42%), radial-gradient(circle at 82% 8%, rgba(99,102,241,0.08), transparent 36%);'
     : '';
 
-  const inlineJs = buildInlineInteractiveScript(hasProjectile, hasSvd, hasPlot, {
+  const inlineJs = buildInlineInteractiveScript(hasProjectile, hasSvd, hasPlot, hasFourier, {
     title: note.title,
     folder: note.folder,
     backlinks: allBacklinks,
@@ -2057,6 +2160,7 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     ${hasProjectile ? buildProjectileArtifactMarkup() : ''}
     ${hasSvd ? buildSvdArtifactMarkup() : ''}
     ${hasPlot ? buildPlotArtifactMarkup() : ''}
+    ${hasFourier ? buildFourierArtifactMarkup() : ''}
 
     <footer>
       <span>Self-contained interactive HTML · Works 100% offline · Zero cloud lock-in</span>

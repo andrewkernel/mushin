@@ -131,6 +131,10 @@ export const RightSidebar: React.FC = () => {
     codexVersion,
     codexModel,
     codexEffort,
+    aiProvider,
+    apiBaseUrl,
+    apiKey,
+    apiModel,
     setCodexModel,
     setCodexEffort,
     setCodexModalOpen,
@@ -598,11 +602,57 @@ export const RightSidebar: React.FC = () => {
 
     setMessages((m) => [...m, userMsg, assistantPlaceholder]);
     setLoading(true);
-    setStreamStatus(`Connecting to ${codexModel}…`);
+    setStreamStatus(
+      aiProvider === 'ollama'
+        ? `Querying Local Ollama (${apiModel || 'auto'})…`
+        : aiProvider === 'api'
+          ? `Querying ${apiModel || 'API'}…`
+          : `Connecting to ${codexModel}…`
+    );
     activeRequestIdRef.current = requestId;
     activeMsgIdRef.current = assistantMsgId;
 
     const bridge = getCodexBridge();
+
+    // Non-Codex provider route (Local Ollama or OpenAI-compatible API Key)
+    if (aiProvider !== 'codex' && bridge?.codexAsk && activeNote) {
+      const res = await bridge.codexAsk({
+        prompt: q,
+        noteTitle: activeNote.title,
+        noteContent: activeNote.content,
+        model: codexModel,
+        effort: codexEffort,
+        provider: aiProvider,
+        apiBaseUrl,
+        apiKey,
+        apiModel,
+      });
+      const ms = res.elapsedMs || Date.now() - startedAtRef.current;
+      const engineLabel =
+        aiProvider === 'ollama'
+          ? `Ollama · ${apiModel || 'local'}`
+          : `API · ${apiModel || 'custom'}`;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantMsgId
+            ? {
+                ...m,
+                streaming: false,
+                text: res.ok
+                  ? res.text || 'No response returned.'
+                  : `${engineLabel} error: ${res.error || 'Unable to complete request.'}`,
+                error: !res.ok,
+                meta: `${engineLabel} · ${formatElapsed(ms)}`,
+              }
+            : m
+        )
+      );
+      activeRequestIdRef.current = null;
+      activeMsgIdRef.current = null;
+      setLoading(false);
+      setStreamStatus('');
+      return;
+    }
 
     if (bridge?.codexStream && activeNote) {
       const res = await bridge.codexStream({

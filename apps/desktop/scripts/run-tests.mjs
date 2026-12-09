@@ -107,6 +107,20 @@ test('exportHtml: generates valid zero-CDN offline interactive HTML (including /
   const scriptMatch = plotHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(scriptMatch, 'Expected inline script block');
   new Function(scriptMatch[1]);
+
+  const fourierNote = {
+    id: 'fourier-test',
+    title: 'Fourier Series',
+    folder: 'Signals',
+    updatedAt: 'Now',
+    content: '# Fourier Series\n\n:::artifact fourier\n\nInspect harmonics.',
+    backlinks: [],
+  };
+  const fourierHtml = exportHtml.buildPortableHtml(fourierNote, theme);
+  assert.ok(fourierHtml.includes('mushin-fourier-sim'), 'Expected interactive Fourier Synthesizer markup');
+  const fScriptMatch = fourierHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(fScriptMatch, 'Expected inline Fourier script block');
+  new Function(fScriptMatch[1]);
 });
 
 test('themeCustomizer: strips external CSS imports/URLs and round-trips portable theme JSON', () => {

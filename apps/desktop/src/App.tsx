@@ -71,6 +71,7 @@ export const App: React.FC = () => {
     deleteNote,
     createNewNote,
     createFolder,
+    moveNoteToFolder,
     loadLocalVault,
     mode,
     setMode,
@@ -118,6 +119,7 @@ export const App: React.FC = () => {
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [movingNoteId, setMovingNoteId] = useState<string | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderDraft, setNewFolderDraft] = useState('');
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -177,6 +179,29 @@ export const App: React.FC = () => {
     }
   }, [setCodexRuntime, vaultPath, loadLocalVault]);
 
+  // Listen for live external edits to the open local vault (Obsidian / VS Code / Git interop)
+  useEffect(() => {
+    if (!window.mushin?.onVaultExternalChange) return;
+    return window.mushin.onVaultExternalChange((payload) => {
+      if (!payload.files || payload.files.length === 0) return;
+      const ws = useWorkspaceStore.getState();
+      const prevActiveId = ws.activeNoteId;
+      const nextNotes = payload.files.map((f) => ({
+        id: f.id,
+        title: f.title,
+        folder: f.folder,
+        filePath: f.filePath,
+        updatedAt: 'Synced',
+        content: f.content,
+        backlinks: [],
+      }));
+      useWorkspaceStore.setState({
+        notes: nextNotes,
+        activeNoteId: nextNotes.some((n) => n.id === prevActiveId) ? prevActiveId : nextNotes[0].id,
+      });
+    });
+  }, []);
+
   // Keep local SQLite FTS5 / BM25 vault index warm whenever notes or vaultPath change
   useEffect(() => {
     if (!window.mushin?.indexRebuild) return;
@@ -223,6 +248,16 @@ export const App: React.FC = () => {
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         toggleFocusMode();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        if (window.mushin?.exportPdf && activeNote) {
+          const filename = `${activeNote.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`;
+          void window.mushin.exportPdf(filename).then((res) => {
+            if (res.ok) showToast(`Exported PDF: ${filename}`);
+          });
+        } else {
+          window.print();
+        }
       } else if ((e.metaKey || e.ctrlKey) && e.key === '/') {
         e.preventDefault();
         setShortcutsModalOpen(true);
@@ -247,8 +282,10 @@ export const App: React.FC = () => {
     setShortcutsModalOpen,
     openTabIds,
     activeNoteId,
+    activeNote,
     closeTab,
     setActiveNote,
+    showToast,
   ]);
 
   useEffect(() => {
@@ -700,13 +737,51 @@ export const App: React.FC = () => {
 
               {groupedNotes.map(([folder, items]) => (
                 <div key={folder} className="space-y-0.5">
-                  <div className="px-2.5 pb-1 text-[11px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510 truncate">
-                    {folder}
+                  <div className="group/folder flex items-center justify-between px-2.5 pb-1">
+                    <span className="text-[11px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510 truncate">
+                      {folder}
+                    </span>
+                    <button
+                      onClick={() => createNewNote('Untitled Note', folder)}
+                      title={`New note in ${folder}`}
+                      className="opacity-0 group-hover/folder:opacity-100 transition-opacity p-0.5 rounded text-[var(--meta)] hover:text-[var(--fg)] hover:bg-[var(--surface)]"
+                    >
+                      <FilePlus className="w-3 h-3" />
+                    </button>
                   </div>
+                  {items.length === 0 && (
+                    <div className="px-2.5 py-1 text-[11.5px] text-[var(--meta)] italic">
+                      Empty folder
+                    </div>
+                  )}
                   {items.map((note) => {
                     const active = note.id === activeNoteId && mode === 'editor';
                     const isPinned = pinnedNoteIds.includes(note.id);
                     const isRenaming = renamingId === note.id;
+                    const isMoving = movingNoteId === note.id;
+
+                    if (isMoving) {
+                      return (
+                        <div key={note.id} className="px-1 py-0.5">
+                          <select
+                            autoFocus
+                            defaultValue={note.folder}
+                            onChange={(e) => {
+                              void moveNoteToFolder(note.id, e.target.value);
+                              setMovingNoteId(null);
+                            }}
+                            onBlur={() => setMovingNoteId(null)}
+                            className="w-full h-7 px-2 rounded-[6px] border border-[var(--accent)] bg-[var(--bg)] text-[12px] text-[var(--fg)] outline-none"
+                          >
+                            {groupedNotes.map(([f]) => (
+                              <option key={f} value={f}>
+                                Move → {f}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    }
 
                     if (isRenaming) {
                       return (
@@ -766,6 +841,18 @@ export const App: React.FC = () => {
                           >
                             <Pin className={`w-3 h-3 ${isPinned ? 'text-[var(--accent)]' : ''}`} />
                           </button>
+                          {groupedNotes.length > 1 && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMovingNoteId(note.id);
+                              }}
+                              title="Move to class folder"
+                              className="p-1 rounded hover:bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]"
+                            >
+                              <FolderOpen className="w-3 h-3" />
+                            </button>
+                          )}
                           <button
                             onClick={(e) => {
                               e.stopPropagation();

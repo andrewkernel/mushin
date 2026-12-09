@@ -65,6 +65,9 @@ export interface MushinBridge {
   // Vault & Export
   openVaultFolder: () => Promise<{ folderPath: string; name: string; files: VaultNoteFile[] } | null>;
   loadVaultFolder: (folderPath: string) => Promise<{ folderPath: string; name: string; files: VaultNoteFile[] } | null>;
+  onVaultExternalChange: (
+    listener: (payload: { folderPath: string; name: string; files: VaultNoteFile[] }) => void
+  ) => () => void;
   writeNoteFile: (filePath: string, content: string) => Promise<{ ok: boolean }>;
   createNoteFile: (
     vaultPath: string,
@@ -133,6 +136,18 @@ const bridge: MushinBridge = {
   platform: process.platform,
   openVaultFolder: () => ipcRenderer.invoke('vault:open-folder'),
   loadVaultFolder: (folderPath) => ipcRenderer.invoke('vault:load-folder', folderPath),
+  onVaultExternalChange: (listener) => {
+    const handler = (
+      _event: IpcRendererEvent,
+      payload: { folderPath: string; name: string; files: VaultNoteFile[] }
+    ) => {
+      listener(payload);
+    };
+    ipcRenderer.on('vault:external-change', handler);
+    return () => {
+      ipcRenderer.removeListener('vault:external-change', handler);
+    };
+  },
   writeNoteFile: (filePath, content) => ipcRenderer.invoke('vault:write-file', filePath, content),
   createNoteFile: (vaultPath, folder, title, content) =>
     ipcRenderer.invoke('vault:create-file', vaultPath, folder, title, content),
