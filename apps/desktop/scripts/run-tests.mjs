@@ -34,6 +34,7 @@ const studioPrompt = await loadTsModule('src/lib/studioPrompt.ts');
 const computeCell = await loadTsModule('src/lib/computeCell.ts');
 const exportLatex = await loadTsModule('src/lib/exportLatex.ts');
 const matrixMath = await loadTsModule('src/lib/matrixMath.ts');
+const formulaSheet = await loadTsModule('src/lib/formulaSheet.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -303,4 +304,11 @@ test('matrixMath: computes determinant, trace, rank, inverse & complex eigenvalu
   assert.equal(m3.det, 6);
   assert.equal(m3.trace, 6);
   assert.equal(m3.rank, 3);
+});
+
+test('formulaSheet: extracts deduplicated display equations into a printable Markdown sheet', () => {
+  const md = formulaSheet.buildFormulaSheetMarkdown('Midterm Sheet', sampleVault.SAMPLE_NOTES);
+  assert.ok(md.includes('# Midterm Sheet'));
+  assert.ok(md.includes('$$'));
+  assert.ok(md.includes('Compiled '));
 });

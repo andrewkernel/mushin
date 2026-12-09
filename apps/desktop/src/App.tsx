@@ -34,6 +34,7 @@ import { searchVaultNotes, type VaultSearchHit } from './lib/vaultGraph';
 import { useStudioStore } from './lib/studioStore';
 import { STUDIO_FOCUS_PRESETS } from './lib/studioPrompt';
 import { STEM_NOTE_TEMPLATES } from './lib/noteTemplates';
+import { buildFormulaSheetMarkdown } from './lib/formulaSheet';
 import { useWorkspaceStore, type WorkspaceMode } from './store/useWorkspaceStore';
 import { MushinLogo } from './components/MushinLogo';
 import { EditorView } from './components/EditorView';
@@ -493,6 +494,19 @@ export const App: React.FC = () => {
         label: 'Keyboard Shortcuts Cheatsheet (⌘/)',
         group: 'Help',
         run: () => setShortcutsModalOpen(true),
+      },
+      {
+        id: 'cmd-formula-sheet',
+        kind: 'command',
+        label: 'Compile Printable Formula Cheat Sheet (All Notes)',
+        group: 'Study',
+        snippet: 'Extracts every $$...$$ equation across your vault into a printable sheet',
+        run: () => {
+          const sourceNotes = notes.filter((n) => n.folder !== 'Reports');
+          const md = buildFormulaSheetMarkdown(`${vaultName} — Formula Cheat Sheet`, sourceNotes);
+          createNewNote(`${vaultName} Formula Sheet`, 'Exam Prep', md);
+          showToast('Compiled Formula Cheat Sheet — press ⌘P to export PDF');
+        },
       },
       {
         id: 'cmd-codex',

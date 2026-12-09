@@ -1,6 +1,7 @@
 {
   "name": "@mushin/desktop",
   "productName": "Mushin",
+  "author": "Mushin Contributors",
   "private": true,
   "version": "0.1.0",
   "description": "Mushin — Local-first AI Knowledge Workspace",
