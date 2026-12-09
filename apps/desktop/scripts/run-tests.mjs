@@ -33,6 +33,7 @@ const outline = await loadTsModule('src/lib/outline.ts');
 const studioPrompt = await loadTsModule('src/lib/studioPrompt.ts');
 const computeCell = await loadTsModule('src/lib/computeCell.ts');
 const exportLatex = await loadTsModule('src/lib/exportLatex.ts');
+const matrixMath = await loadTsModule('src/lib/matrixMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -273,4 +274,33 @@ test('exportLatex: builds compilable .tex and Anki .tsv decks', () => {
   const tsv = exportLatex.buildAnkiTsv(cards);
   assert.ok(tsv.startsWith('#separator:tab'));
   assert.ok(tsv.split('\n').length >= cards.length + 3);
+});
+
+test('matrixMath: computes determinant, trace, rank, inverse & complex eigenvalues', () => {
+  const rot = matrixMath.analyzeMatrix2x2([
+    [0, -1],
+    [1, 0],
+  ]);
+  assert.equal(rot.det, 1);
+  assert.equal(rot.trace, 0);
+  assert.equal(rot.rank, 2);
+  assert.ok(rot.eigenvalues[0].includes('i'));
+
+  const singular = matrixMath.analyzeMatrix2x2([
+    [2, 4],
+    [1, 2],
+  ]);
+  assert.equal(singular.det, 0);
+  assert.equal(singular.rank, 1);
+  assert.equal(singular.invertible, false);
+  assert.equal(singular.inverse, null);
+
+  const m3 = matrixMath.analyzeMatrix3x3([
+    [1, 0, 0],
+    [0, 2, 0],
+    [0, 0, 3],
+  ]);
+  assert.equal(m3.det, 6);
+  assert.equal(m3.trace, 6);
+  assert.equal(m3.rank, 3);
 });

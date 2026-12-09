@@ -47,6 +47,7 @@ import {
   DiagramArtifact,
   FourierArtifact,
   FunctionPlotArtifact,
+  MatrixArtifact,
   ProbabilityArtifact,
   ProjectileArtifact,
   SvdArtifact,
@@ -133,8 +134,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -146,7 +147,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'diagram'
             | 'compute'
             | 'fourier'
-            | 'prob',
+            | 'prob'
+            | 'matrix',
         },
       });
       i++;
@@ -372,7 +374,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix'].includes(rawKind)
           ? rawKind
           : 'projectile';
         out.push(`:::artifact ${kind}`);
@@ -534,6 +536,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <BarChart3 className="w-4 h-4" />,
   },
   {
+    id: 'matrix',
+    command: '/matrix',
+    title: '2×2 Matrix & Eigenvalues',
+    description: 'Live det(A), trace, inverse, eigenvalues & unit-circle map',
+    keywords: ['matrix', 'eigenvalue', 'linear', 'determinant', 'transform', 'artifact'],
+    icon: <Table className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -680,6 +690,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <FourierArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'prob' ? (
         <ProbabilityArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'matrix' ? (
+        <MatrixArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1484,6 +1496,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'prob' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'matrix': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'matrix' } },
             { type: 'paragraph' },
           ])
           .run();

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { GRAPH_EDGES, GRAPH_NODES } from '../data/sampleVault';
 import { extractDocumentOutline } from '../lib/outline';
+import { STEM_CONSTANTS } from '../lib/stemConstants';
 import { useStudioStore } from '../lib/studioStore';
 import {
   getCodexBridge,
@@ -1378,6 +1379,36 @@ export const RightSidebar: React.FC = () => {
                   relations here.
                 </div>
               )}
+            </div>
+
+            {/* Quick-Insert STEM Physical Constants */}
+            <div className="space-y-1.5">
+              <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+                STEM Constants (Click to Insert)
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {STEM_CONSTANTS.map((c) => (
+                  <button
+                    key={c.symbol}
+                    onClick={() => {
+                      if (!activeNote) return;
+                      updateNoteContent(
+                        activeNote.id,
+                        `${activeNote.content.trimEnd()}\n\n$${c.latex}$`
+                      );
+                      showToast(`Inserted ${c.name} (${c.symbol})`);
+                    }}
+                    title={`${c.name}: ${c.value} ${c.unit}`}
+                    className="btn-quiet px-2 py-1.5 rounded-[5px] border border-[var(--border-soft)] bg-[var(--surface)] hover:border-[var(--accent)] text-left"
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <span className="mono fw-510 text-[var(--accent)]">{c.symbol}</span>
+                      <span className="mono text-[9.5px] text-[var(--meta)] truncate">{c.unit}</span>
+                    </div>
+                    <div className="mono text-[10px] text-[var(--muted)] truncate">{c.value}</div>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

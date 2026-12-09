@@ -3,6 +3,7 @@ import { Download } from 'lucide-react';
 import { compileMathFn } from '../lib/mathEval';
 import { parseDiagramDsl } from '../lib/diagramParser';
 import { DEFAULT_COMPUTE_SCRIPT, evaluateComputeCell } from '../lib/computeCell';
+import { analyzeMatrix2x2 } from '../lib/matrixMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -1160,6 +1161,137 @@ export const ProbabilityArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
             E[X] = {computed.mean.toFixed(2)} · σ = {computed.std.toFixed(2)}
           </span>
         </div>
+      </div>
+    </div>
+  );
+};
+
+
+export const MatrixArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [m, setM] = useState<[[number, number], [number, number]]>([
+    [1.6, 0.5],
+    [0.2, 1.1],
+  ]);
+
+  const analysis = useMemo(() => analyzeMatrix2x2(m), [m]);
+
+  const { circlePath, mappedPath, e1, e2 } = useMemo(() => {
+    const cx = 110;
+    const cy = 92;
+    const scale = 34;
+    const origPts: string[] = [];
+    const mapPts: string[] = [];
+    const steps = 64;
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * 2 * Math.PI;
+      const x = Math.cos(t);
+      const y = Math.sin(t);
+      const mx = m[0][0] * x + m[0][1] * y;
+      const my = m[1][0] * x + m[1][1] * y;
+      origPts.push(`${(cx + x * scale).toFixed(1)},${(cy - y * scale).toFixed(1)}`);
+      mapPts.push(`${(cx + mx * scale).toFixed(1)},${(cy - my * scale).toFixed(1)}`);
+    }
+    return {
+      circlePath: `M ${origPts.join(' L ')} Z`,
+      mappedPath: `M ${mapPts.join(' L ')} Z`,
+      e1: { x: cx + m[0][0] * scale, y: cy - m[1][0] * scale },
+      e2: { x: cx + m[0][1] * scale, y: cy - m[1][1] * scale },
+    };
+  }, [m]);
+
+  const updateCell = (r: 0 | 1, c: 0 | 1, raw: string) => {
+    const val = Number(raw);
+    if (Number.isNaN(val)) return;
+    setM((prev) => {
+      const next: [[number, number], [number, number]] = [
+        [prev[0][0], prev[0][1]],
+        [prev[1][0], prev[1][1]],
+      ];
+      next[r][c] = val;
+      return next;
+    });
+  };
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">2×2 Matrix &amp; Eigenvalue Playground</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setM([[0, -1], [1, 0]])}
+            className="btn-quiet px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+          >
+            90° Rot
+          </button>
+          <button
+            onClick={() => setM([[1.5, 0.8], [0, 1]])}
+            className="btn-quiet px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]"
+          >
+            Shear
+          </button>
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-3 grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2 max-w-[180px]">
+            {([0, 1] as const).map((r) =>
+              ([0, 1] as const).map((c) => (
+                <input
+                  key={`${r}-${c}`}
+                  type="number"
+                  step="0.1"
+                  value={m[r][c]}
+                  onChange={(e) => updateCell(r, c, e.target.value)}
+                  className="h-9 px-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[13px] text-center text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                />
+              ))
+            )}
+          </div>
+          <div className="space-y-1 mono text-[11.5px] text-[var(--muted)]">
+            <div>
+              det(A) = <span className="text-[var(--fg)] fw-510">{analysis.det.toFixed(3)}</span> · tr(A) ={' '}
+              <span className="text-[var(--fg)] fw-510">{analysis.trace.toFixed(3)}</span> · rank ={' '}
+              <span className="text-[var(--fg)] fw-510">{analysis.rank}</span>
+            </div>
+            <div>
+              λ = <span className="text-[var(--accent)] fw-510">{analysis.eigenvalues.join(', ')}</span>
+            </div>
+            {analysis.inverse ? (
+              <div className="text-[10.5px]">
+                A⁻¹ = [[{analysis.inverse[0][0].toFixed(2)}, {analysis.inverse[0][1].toFixed(2)}], [
+                {analysis.inverse[1][0].toFixed(2)}, {analysis.inverse[1][1].toFixed(2)}]]
+              </div>
+            ) : (
+              <div className="text-[10.5px] text-red-400">Singular matrix (not invertible)</div>
+            )}
+          </div>
+        </div>
+
+        <svg viewBox="0 0 220 184" className="w-full h-[184px] rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1="12" y1="92" x2="208" y2="92" stroke="var(--border-soft)" />
+          <line x1="110" y1="12" x2="110" y2="172" stroke="var(--border-soft)" />
+          <path d={circlePath} fill="none" stroke="var(--border)" strokeDasharray="3 3" />
+          <path d={mappedPath} fill="var(--accent)" fillOpacity="0.14" stroke="var(--accent)" strokeWidth="2" />
+          <line x1="110" y1="92" x2={e1.x} y2={e1.y} stroke="#10b981" strokeWidth="2" />
+          <line x1="110" y1="92" x2={e2.x} y2={e2.y} stroke="#f59e0b" strokeWidth="2" />
+          <circle cx={e1.x} cy={e1.y} r="3" fill="#10b981" />
+          <circle cx={e2.x} cy={e2.y} r="3" fill="#f59e0b" />
+        </svg>
       </div>
     </div>
   );
