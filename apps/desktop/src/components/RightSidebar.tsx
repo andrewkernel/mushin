@@ -17,6 +17,12 @@ import {
 import { GRAPH_EDGES, GRAPH_NODES } from '../data/sampleVault';
 import { extractDocumentOutline } from '../lib/outline';
 import { STEM_CONSTANTS } from '../lib/stemConstants';
+import {
+  convertUnit,
+  formatConvertedValue,
+  UNIT_CATEGORIES,
+  type UnitCategory,
+} from '../lib/unitConverter';
 import { useStudioStore } from '../lib/studioStore';
 import {
   getCodexBridge,
@@ -146,6 +152,10 @@ export const RightSidebar: React.FC = () => {
 
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [input, setInput] = useState('');
+  const [unitCat, setUnitCat] = useState<UnitCategory>('energy');
+  const [unitVal, setUnitVal] = useState('1');
+  const [unitFrom, setUnitFrom] = useState('eV');
+  const [unitTo, setUnitTo] = useState('J');
   const [composerMode, setComposerMode] = useState<'ask' | 'edit'>('ask');
   const [loading, setLoading] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string>('');
@@ -1408,6 +1418,95 @@ export const RightSidebar: React.FC = () => {
                     <div className="mono text-[10px] text-[var(--muted)] truncate">{c.value}</div>
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Instant Offline STEM Unit Converter */}
+            <div className="space-y-1.5">
+              <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+                Unit Converter
+              </div>
+              <div className="p-2.5 rounded-[7px] border border-[var(--border-soft)] bg-[var(--surface)] space-y-2 text-[11px]">
+                <div className="flex flex-wrap gap-1">
+                  {(Object.keys(UNIT_CATEGORIES) as UnitCategory[]).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setUnitCat(cat);
+                        const units = UNIT_CATEGORIES[cat].units;
+                        setUnitFrom(units[0].id);
+                        setUnitTo(units[1]?.id || units[0].id);
+                      }}
+                      className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] ${
+                        unitCat === cat
+                          ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                          : 'border-[var(--border-soft)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]'
+                      }`}
+                    >
+                      {UNIT_CATEGORIES[cat].label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    value={unitVal}
+                    onChange={(e) => setUnitVal(e.target.value)}
+                    className="w-16 h-7 px-1.5 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] mono text-[11px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                  />
+                  <select
+                    value={unitFrom}
+                    onChange={(e) => setUnitFrom(e.target.value)}
+                    className="h-7 px-1 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] mono text-[11px] text-[var(--fg)] outline-none"
+                  >
+                    {UNIT_CATEGORIES[unitCat].units.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[var(--meta)]">→</span>
+                  <select
+                    value={unitTo}
+                    onChange={(e) => setUnitTo(e.target.value)}
+                    className="h-7 px-1 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] mono text-[11px] text-[var(--fg)] outline-none"
+                  >
+                    {UNIT_CATEGORIES[unitCat].units.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {(() => {
+                  const res = convertUnit(unitCat, Number(unitVal), unitFrom, unitTo);
+                  const formatted = res !== null ? formatConvertedValue(res) : '—';
+                  const fromLabel = UNIT_CATEGORIES[unitCat].units.find((u) => u.id === unitFrom)?.label || unitFrom;
+                  const toLabel = UNIT_CATEGORIES[unitCat].units.find((u) => u.id === unitTo)?.label || unitTo;
+                  return (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-soft)]">
+                      <span className="mono text-[11.5px] text-[var(--accent)] fw-510 truncate">
+                        = {formatted} {toLabel}
+                      </span>
+                      {res !== null && activeNote && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateNoteContent(
+                              activeNote.id,
+                              `${activeNote.content.trimEnd()}\n\n$${unitVal}\\,\\mathrm{${fromLabel}} = ${formatted}\\,\\mathrm{${toLabel}}$`
+                            );
+                            showToast(`Inserted ${formatted} ${toLabel}`);
+                          }}
+                          className="text-[10px] text-[var(--muted)] hover:text-[var(--fg)] shrink-0"
+                        >
+                          Insert
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>

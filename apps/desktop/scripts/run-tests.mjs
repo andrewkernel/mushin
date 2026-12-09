@@ -35,6 +35,8 @@ const computeCell = await loadTsModule('src/lib/computeCell.ts');
 const exportLatex = await loadTsModule('src/lib/exportLatex.ts');
 const matrixMath = await loadTsModule('src/lib/matrixMath.ts');
 const formulaSheet = await loadTsModule('src/lib/formulaSheet.ts');
+const unitConverter = await loadTsModule('src/lib/unitConverter.ts');
+const citations = await loadTsModule('src/lib/citations.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -146,6 +148,20 @@ test('exportHtml: generates valid zero-CDN offline interactive HTML (including /
   const cScriptMatch = computeHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(cScriptMatch, 'Expected inline Compute Cell script block');
   new Function(cScriptMatch[1]);
+
+  const matProbNote = {
+    id: 'mat-prob-test',
+    title: 'Linear Stats',
+    folder: 'Math',
+    updatedAt: 'Now',
+    content: '# Linear Stats\n\n:::artifact matrix\n\n:::artifact prob',
+    backlinks: [],
+  };
+  const matProbHtml = exportHtml.buildPortableHtml(matProbNote, theme);
+  assert.ok(matProbHtml.includes('mushin-matrix-sim') && matProbHtml.includes('mushin-prob-sim'));
+  const mpScript = matProbHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(mpScript, 'Expected inline matrix/prob script block');
+  new Function(mpScript[1]);
 });
 
 test('themeCustomizer: strips external CSS imports/URLs and round-trips portable theme JSON', () => {
@@ -311,4 +327,27 @@ test('formulaSheet: extracts deduplicated display equations into a printable Mar
   assert.ok(md.includes('# Midterm Sheet'));
   assert.ok(md.includes('$$'));
   assert.ok(md.includes('Compiled '));
+});
+
+test('unitConverter: converts STEM units accurately across energy, temp, and angle', () => {
+  const k = unitConverter.convertUnit('temperature', 0, 'C', 'K');
+  assert.ok(Math.abs(k - 273.15) < 1e-6);
+  const f = unitConverter.convertUnit('temperature', 100, 'C', 'F');
+  assert.ok(Math.abs(f - 212) < 1e-6);
+  const deg = unitConverter.convertUnit('angle', Math.PI, 'rad', 'deg');
+  assert.ok(Math.abs(deg - 180) < 1e-6);
+  const j = unitConverter.convertUnit('energy', 1, 'cal', 'J');
+  assert.ok(Math.abs(j - 4.184) < 1e-6);
+});
+
+test('citations: formats BibTeX with arXiv eprint and DOI cleanly', () => {
+  const bib = citations.formatBibtex({
+    author: 'Gilbert Strang',
+    title: 'Linear Algebra and Learning from Data',
+    year: '2019',
+    venue: 'Wellesley-Cambridge Press',
+    identifier: '10.1137/1.9781611975673',
+  });
+  assert.ok(bib.startsWith('@article{strang2019linear,'));
+  assert.ok(bib.includes('doi     = {10.1137/1.9781611975673}'));
 });

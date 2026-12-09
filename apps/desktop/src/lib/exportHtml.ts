@@ -782,12 +782,73 @@ max_h = (v0 * sin(theta))^2 / (2 * g)</textarea>
   </section>`;
 }
 
+function buildMatrixArtifactMarkup(): string {
+  return `
+  <section class="shell-outer artifact-card" id="mushin-matrix-sim" aria-label="2x2 Matrix & Eigenvalue Playground">
+    <div class="shell-header">
+      <div class="shell-title-group">
+        <span class="shell-title">2×2 Matrix &amp; Eigenvalue Playground</span>
+        <span class="pill-tag mono">Interactive Artifact</span>
+      </div>
+    </div>
+    <div class="shell-inner" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:center;">
+      <div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:170px;margin-bottom:12px;">
+          <input id="mat-00" type="number" step="0.1" value="1.6" class="mono" style="height:34px;text-align:center;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);" />
+          <input id="mat-01" type="number" step="0.1" value="0.5" class="mono" style="height:34px;text-align:center;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);" />
+          <input id="mat-10" type="number" step="0.1" value="0.2" class="mono" style="height:34px;text-align:center;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);" />
+          <input id="mat-11" type="number" step="0.1" value="1.1" class="mono" style="height:34px;text-align:center;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);" />
+        </div>
+        <div id="mat-stats" class="mono" style="font-size:12px;color:var(--muted);line-height:1.7;"></div>
+      </div>
+      <div class="svg-stage">
+        <svg viewBox="0 0 220 184" class="sim-svg" style="height:184px;">
+          <line x1="12" y1="92" x2="208" y2="92" stroke="var(--border-soft)" />
+          <line x1="110" y1="12" x2="110" y2="172" stroke="var(--border-soft)" />
+          <path id="mat-orig" fill="none" stroke="var(--border)" stroke-dasharray="3 3" />
+          <path id="mat-map" fill="var(--accent)" fill-opacity="0.15" stroke="var(--accent)" stroke-width="2" />
+        </svg>
+      </div>
+    </div>
+  </section>`;
+}
+
+function buildProbArtifactMarkup(): string {
+  return `
+  <section class="shell-outer artifact-card" id="mushin-prob-sim" aria-label="Normal Probability Explorer">
+    <div class="shell-header">
+      <div class="shell-title-group">
+        <span class="shell-title">Probability Distribution Explorer (Normal)</span>
+        <span class="pill-tag mono">Interactive Artifact</span>
+      </div>
+    </div>
+    <div class="shell-inner">
+      <div class="svg-stage">
+        <svg viewBox="0 0 520 176" class="sim-svg">
+          <line x1="28" y1="152" x2="492" y2="152" stroke="var(--border)" />
+          <path id="prob-shade" fill="var(--accent)" fill-opacity="0.25" />
+          <path id="prob-curve" fill="none" stroke="var(--accent)" stroke-width="2.2" />
+        </svg>
+      </div>
+      <div class="sliders-grid-3" style="grid-template-columns:repeat(4,1fr);margin-top:12px;">
+        <label class="slider-field"><div class="slider-head"><span>μ</span><span class="mono" id="prob-mu-v">0.0</span></div><input id="prob-mu" type="range" min="-3" max="3" step="0.1" value="0" /></label>
+        <label class="slider-field"><div class="slider-head"><span>σ</span><span class="mono" id="prob-sd-v">1.2</span></div><input id="prob-sd" type="range" min="0.4" max="2.5" step="0.1" value="1.2" /></label>
+        <label class="slider-field"><div class="slider-head"><span>a</span><span class="mono" id="prob-a-v">-1.0</span></div><input id="prob-a" type="range" min="-5" max="5" step="0.2" value="-1" /></label>
+        <label class="slider-field"><div class="slider-head"><span>b</span><span class="mono" id="prob-b-v">1.5</span></div><input id="prob-b" type="range" min="-5" max="5" step="0.2" value="1.5" /></label>
+      </div>
+      <div id="prob-summary" class="mono" style="margin-top:10px;font-size:11.5px;color:var(--accent);font-weight:500;"></div>
+    </div>
+  </section>`;
+}
+
 function buildInlineInteractiveScript(
   hasProjectile: boolean,
   hasSvd: boolean,
   hasPlot: boolean,
   hasFourier: boolean,
   hasCompute: boolean,
+  hasMatrix: boolean,
+  hasProb: boolean,
   mindMapData: { title: string; folder: string; backlinks: string[]; headings: ExtractedHeading[] }
 ): string {
   const parts: string[] = [];
@@ -1559,6 +1620,77 @@ function buildInlineInteractiveScript(
 `);
   }
 
+  if (hasMatrix) {
+    parts.push(`
+  (function() {
+    var root = document.getElementById('mushin-matrix-sim');
+    if (!root) return;
+    var ids = ['mat-00', 'mat-01', 'mat-10', 'mat-11'];
+    function updateMat() {
+      var a = Number(document.getElementById('mat-00').value) || 0;
+      var b = Number(document.getElementById('mat-01').value) || 0;
+      var c = Number(document.getElementById('mat-10').value) || 0;
+      var d = Number(document.getElementById('mat-11').value) || 0;
+      var det = a * d - b * c, tr = a + d, disc = tr * tr - 4 * det;
+      var eig = disc >= 0
+        ? ((tr + Math.sqrt(disc)) / 2).toFixed(2) + ', ' + ((tr - Math.sqrt(disc)) / 2).toFixed(2)
+        : (tr / 2).toFixed(2) + ' ± ' + (Math.sqrt(-disc) / 2).toFixed(2) + 'i';
+      document.getElementById('mat-stats').innerHTML =
+        'det(A) = <b>' + det.toFixed(3) + '</b> · tr(A) = <b>' + tr.toFixed(3) + '</b><br/>λ = <span style="color:var(--accent);">' + eig + '</span>';
+      var oPts = [], mPts = [];
+      for (var i = 0; i <= 64; i++) {
+        var t = (i / 64) * 2 * Math.PI, x = Math.cos(t), y = Math.sin(t);
+        oPts.push((110 + x * 34).toFixed(1) + ',' + (92 - y * 34).toFixed(1));
+        mPts.push((110 + (a * x + b * y) * 34).toFixed(1) + ',' + (92 - (c * x + d * y) * 34).toFixed(1));
+      }
+      document.getElementById('mat-orig').setAttribute('d', 'M ' + oPts.join(' L ') + ' Z');
+      document.getElementById('mat-map').setAttribute('d', 'M ' + mPts.join(' L ') + ' Z');
+    }
+    ids.forEach(function(id) { document.getElementById(id).addEventListener('input', updateMat); });
+    updateMat();
+  })();
+`);
+  }
+
+  if (hasProb) {
+    parts.push(`
+  (function() {
+    var root = document.getElementById('mushin-prob-sim');
+    if (!root) return;
+    function erf(x) {
+      var s = x < 0 ? -1 : 1, ax = Math.abs(x), t = 1 / (1 + 0.3275911 * ax);
+      return s * (1 - (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t) * Math.exp(-ax * ax));
+    }
+    function cdf(x, mu, sd) { return 0.5 * (1 + erf((x - mu) / (sd * Math.SQRT2))); }
+    function updateProb() {
+      var mu = Number(document.getElementById('prob-mu').value) || 0;
+      var sd = Math.max(0.2, Number(document.getElementById('prob-sd').value) || 1);
+      var ra = Number(document.getElementById('prob-a').value) || -1;
+      var rb = Number(document.getElementById('prob-b').value) || 1;
+      var a = Math.min(ra, rb), b = Math.max(ra, rb);
+      document.getElementById('prob-mu-v').textContent = mu.toFixed(1);
+      document.getElementById('prob-sd-v').textContent = sd.toFixed(1);
+      document.getElementById('prob-a-v').textContent = a.toFixed(1);
+      document.getElementById('prob-b-v').textContent = b.toFixed(1);
+      var maxY = 1 / (sd * Math.sqrt(2 * Math.PI)), pts = [], sh = [];
+      for (var i = 0; i <= 120; i++) {
+        var x = -6 + (i / 120) * 12, z = (x - mu) / sd;
+        var y = Math.exp(-0.5 * z * z) / (sd * Math.sqrt(2 * Math.PI));
+        var sx = (28 + ((x + 6) / 12) * 464).toFixed(1), sy = (152 - (y / (maxY * 1.08)) * 122).toFixed(1);
+        pts.push(sx + ',' + sy);
+        if (x >= a && x <= b) sh.push(sx + ',' + sy);
+      }
+      document.getElementById('prob-curve').setAttribute('d', 'M ' + pts.join(' L '));
+      document.getElementById('prob-shade').setAttribute('d', sh.length > 1 ? 'M ' + sh[0].split(',')[0] + ',152 L ' + sh.join(' L ') + ' L ' + sh[sh.length - 1].split(',')[0] + ',152 Z' : '');
+      var p = Math.max(0, cdf(b, mu, sd) - cdf(a, mu, sd));
+      document.getElementById('prob-summary').textContent = 'P(' + a.toFixed(1) + ' ≤ X ≤ ' + b.toFixed(1) + ') = ' + (p * 100).toFixed(2) + '%';
+    }
+    ['prob-mu', 'prob-sd', 'prob-a', 'prob-b'].forEach(function(id) { document.getElementById(id).addEventListener('input', updateProb); });
+    updateProb();
+  })();
+`);
+  }
+
   parts.push('})();');
   return parts.join('\n');
 }
@@ -1590,6 +1722,14 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     lowerContent.includes(':::artifact compute') ||
     lowerContent.includes('<!-- artifact:compute') ||
     lowerContent.includes('/compute');
+  const hasMatrix =
+    lowerContent.includes(':::artifact matrix') ||
+    lowerContent.includes('<!-- artifact:matrix') ||
+    lowerContent.includes('/matrix');
+  const hasProb =
+    lowerContent.includes(':::artifact prob') ||
+    lowerContent.includes('<!-- artifact:prob') ||
+    lowerContent.includes('/prob');
 
   const exportDate = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
@@ -1636,8 +1776,16 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     ? 'background-image: radial-gradient(circle at 18% 12%, rgba(192,132,252,0.10), transparent 42%), radial-gradient(circle at 82% 8%, rgba(99,102,241,0.08), transparent 36%);'
     : '';
 
-  const inlineJs = buildInlineInteractiveScript(hasProjectile, hasSvd, hasPlot, hasFourier, hasCompute, {
-    title: note.title,
+  const inlineJs = buildInlineInteractiveScript(
+    hasProjectile,
+    hasSvd,
+    hasPlot,
+    hasFourier,
+    hasCompute,
+    hasMatrix,
+    hasProb,
+    {
+      title: note.title,
     folder: note.folder,
     backlinks: allBacklinks,
     headings: rendered.headings,
@@ -2258,6 +2406,8 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     ${hasPlot ? buildPlotArtifactMarkup() : ''}
     ${hasFourier ? buildFourierArtifactMarkup() : ''}
     ${hasCompute ? buildComputeArtifactMarkup() : ''}
+    ${hasMatrix ? buildMatrixArtifactMarkup() : ''}
+    ${hasProb ? buildProbArtifactMarkup() : ''}
 
     <footer>
       <span>Self-contained interactive HTML · Works 100% offline · Zero cloud lock-in</span>

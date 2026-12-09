@@ -127,6 +127,23 @@ export const App: React.FC = () => {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [studioScope, setStudioScope] = useState<'note' | 'folder' | 'vault'>('note');
   const [studioPrompt, setStudioPrompt] = useState('');
+  const [focusTimerSec, setFocusTimerSec] = useState(25 * 60);
+  const [focusTimerRunning, setFocusTimerRunning] = useState(false);
+
+  useEffect(() => {
+    if (!focusTimerRunning) return;
+    const id = window.setInterval(() => {
+      setFocusTimerSec((s) => {
+        if (s <= 1) {
+          setFocusTimerRunning(false);
+          showToast('Focus session complete — take a 5-minute break!');
+          return 25 * 60;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [focusTimerRunning, showToast]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -998,6 +1015,29 @@ export const App: React.FC = () => {
           </div>
 
           <div className="app-no-drag flex items-center gap-2 shrink-0">
+            {focusMode && (
+              <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[11.5px] mono">
+                <span className="text-[var(--accent)] fw-510">
+                  {String(Math.floor(focusTimerSec / 60)).padStart(2, '0')}:
+                  {String(focusTimerSec % 60).padStart(2, '0')}
+                </span>
+                <button
+                  onClick={() => setFocusTimerRunning((r) => !r)}
+                  className="text-[10.5px] text-[var(--fg-2)] hover:text-[var(--fg)] px-1"
+                >
+                  {focusTimerRunning ? 'Pause' : 'Start'}
+                </button>
+                <button
+                  onClick={() => {
+                    setFocusTimerRunning(false);
+                    setFocusTimerSec(25 * 60);
+                  }}
+                  className="text-[10.5px] text-[var(--meta)] hover:text-[var(--fg)]"
+                >
+                  Reset
+                </button>
+              </div>
+            )}
             <button
               onClick={toggleFocusMode}
               title={focusMode ? 'Exit Focus Mode (⌘⇧F)' : 'Focus Mode (⌘⇧F)'}
