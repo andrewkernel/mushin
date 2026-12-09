@@ -8,6 +8,7 @@ import { analyzeCalculusFn } from '../lib/calculusMath';
 import { analyzeRcCircuit } from '../lib/circuitMath';
 import { analyzeStoichiometry } from '../lib/chemMath';
 import { computeLinearRegression, DEFAULT_LAB_DATA } from '../lib/regressionMath';
+import { analyzeComplexPair, formatComplex } from '../lib/complexMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -1753,6 +1754,98 @@ export const RegressionArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
             <span className="text-red-400">{fit.error}</span>
           )}
         </div>
+      </div>
+    </div>
+  );
+};
+
+
+export const ComplexArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [z1, setZ1] = useState({ re: 2, im: 1.5 });
+  const [z2, setZ2] = useState({ re: -1, im: 2 });
+
+  const res = useMemo(() => analyzeComplexPair(z1, z2), [z1, z2]);
+
+  const { maxR, toSvg } = useMemo(() => {
+    const vals = [z1, z2, res.sum, res.product];
+    const maxMag = Math.max(3, ...vals.map((v) => Math.max(Math.abs(v.re), Math.abs(v.im)))) * 1.15;
+    return {
+      maxR: maxMag,
+      toSvg: (re: number, im: number) => ({
+        x: 110 + (re / maxMag) * 90,
+        y: 92 - (im / maxMag) * 76,
+      }),
+    };
+  }, [z1, z2, res]);
+
+  const p1 = toSvg(z1.re, z1.im);
+  const p2 = toSvg(z2.re, z2.im);
+  const pSum = toSvg(res.sum.re, res.sum.im);
+  const pProd = toSvg(res.product.re, res.product.im);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">Complex Plane &amp; Phasor Lab</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        {onExport && (
+          <button
+            onClick={onExport}
+            className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+          >
+            <Download className="w-3 h-3" />
+            <span>Export</span>
+          </button>
+        )}
+      </div>
+
+      <div className="shell-inner p-3 grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
+        <div className="space-y-2.5 text-[11.5px] mono">
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-0.5">
+              <span className="text-[10.5px] text-emerald-400">z₁ Re</span>
+              <input type="number" step="0.5" value={z1.re} onChange={(e) => setZ1((p) => ({ ...p, re: Number(e.target.value) || 0 }))} className="w-full h-8 px-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)]" />
+            </label>
+            <label className="space-y-0.5">
+              <span className="text-[10.5px] text-emerald-400">z₁ Im</span>
+              <input type="number" step="0.5" value={z1.im} onChange={(e) => setZ1((p) => ({ ...p, im: Number(e.target.value) || 0 }))} className="w-full h-8 px-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)]" />
+            </label>
+            <label className="space-y-0.5">
+              <span className="text-[10.5px] text-amber-400">z₂ Re</span>
+              <input type="number" step="0.5" value={z2.re} onChange={(e) => setZ2((p) => ({ ...p, re: Number(e.target.value) || 0 }))} className="w-full h-8 px-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)]" />
+            </label>
+            <label className="space-y-0.5">
+              <span className="text-[10.5px] text-amber-400">z₂ Im</span>
+              <input type="number" step="0.5" value={z2.im} onChange={(e) => setZ2((p) => ({ ...p, im: Number(e.target.value) || 0 }))} className="w-full h-8 px-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)]" />
+            </label>
+          </div>
+          <div className="space-y-1 text-[11px] text-[var(--muted)] pt-1 border-t border-[var(--border-soft)]">
+            <div>z₁ = <span className="text-emerald-400">{res.z1Polar.r.toFixed(2)} ∠ {res.z1Polar.deg.toFixed(1)}°</span></div>
+            <div>z₂ = <span className="text-amber-400">{res.z2Polar.r.toFixed(2)} ∠ {res.z2Polar.deg.toFixed(1)}°</span></div>
+            <div>z₁ + z₂ = <span className="text-[var(--fg)]">{formatComplex(res.sum)}</span></div>
+            <div>z₁ · z₂ = <span className="text-[var(--accent)]">{formatComplex(res.product)}</span></div>
+            {res.quotient && <div>z₁ / z₂ = <span className="text-[var(--fg-2)]">{formatComplex(res.quotient)}</span></div>}
+          </div>
+        </div>
+
+        <svg viewBox="0 0 220 184" className="w-full h-[184px] rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1="12" y1="92" x2="208" y2="92" stroke="var(--border-soft)" />
+          <line x1="110" y1="12" x2="110" y2="172" stroke="var(--border-soft)" />
+          <text x="196" y="88" fill="var(--meta)" fontSize="9" fontFamily="ui-monospace, monospace">Re</text>
+          <text x="114" y="22" fill="var(--meta)" fontSize="9" fontFamily="ui-monospace, monospace">Im (±{maxR.toFixed(0)})</text>
+          <line x1="110" y1="92" x2={p1.x} y2={p1.y} stroke="#10b981" strokeWidth="2" />
+          <circle cx={p1.x} cy={p1.y} r="3.5" fill="#10b981" />
+          <line x1="110" y1="92" x2={p2.x} y2={p2.y} stroke="#f59e0b" strokeWidth="2" />
+          <circle cx={p2.x} cy={p2.y} r="3.5" fill="#f59e0b" />
+          <line x1="110" y1="92" x2={pSum.x} y2={pSum.y} stroke="var(--fg)" strokeWidth="1.5" strokeDasharray="3 3" />
+          <circle cx={pSum.x} cy={pSum.y} r="3" fill="var(--fg)" />
+          <line x1="110" y1="92" x2={pProd.x} y2={pProd.y} stroke="var(--accent)" strokeWidth="2" />
+          <circle cx={pProd.x} cy={pProd.y} r="4" fill="var(--accent)" />
+        </svg>
       </div>
     </div>
   );

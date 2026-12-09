@@ -46,6 +46,7 @@ import {
   CalculusArtifact,
   ChemArtifact,
   CircuitArtifact,
+  ComplexArtifact,
   ComputeCellArtifact,
   DiagramArtifact,
   FourierArtifact,
@@ -138,8 +139,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit | chem | regress
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit | chem | regress | complex
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -156,7 +157,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'calc'
             | 'circuit'
             | 'chem'
-            | 'regress',
+            | 'regress'
+            | 'complex',
         },
       });
       i++;
@@ -382,7 +384,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex'].includes(rawKind)
           ? rawKind
           : 'projectile';
         out.push(`:::artifact ${kind}`);
@@ -584,6 +586,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <TrendingUp className="w-4 h-4" />,
   },
   {
+    id: 'complex',
+    command: '/complex',
+    title: 'Complex Plane & Phasor Lab',
+    description: 'Interactive Argand diagram, polar form r∠θ, product & quotient',
+    keywords: ['complex', 'phasor', 'argand', 'polar', 'imaginary', 'ee', 'quantum', 'artifact'],
+    icon: <Sigma className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -740,6 +750,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <ChemArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'regress' ? (
         <RegressionArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'complex' ? (
+        <ComplexArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1594,6 +1606,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'regress' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'complex': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'complex' } },
             { type: 'paragraph' },
           ])
           .run();

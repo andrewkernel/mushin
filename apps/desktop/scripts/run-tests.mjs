@@ -42,6 +42,7 @@ const vaultStats = await loadTsModule('src/lib/vaultStats.ts');
 const circuitMath = await loadTsModule('src/lib/circuitMath.ts');
 const chemMath = await loadTsModule('src/lib/chemMath.ts');
 const regressionMath = await loadTsModule('src/lib/regressionMath.ts');
+const complexMath = await loadTsModule('src/lib/complexMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -402,4 +403,15 @@ test('regressionMath: computes exact OLS slope, intercept & R^2 for linear lab d
   assert.ok(Math.abs(fit.slope - 2) < 1e-9);
   assert.ok(Math.abs(fit.intercept - 1) < 1e-9);
   assert.ok(Math.abs(fit.rSquared - 1) < 1e-9);
+});
+
+test('complexMath: computes polar form, product, and quotient accurately', () => {
+  const res = complexMath.analyzeComplexPair({ re: 3, im: 4 }, { re: 0, im: 1 });
+  assert.ok(Math.abs(res.z1Polar.r - 5) < 1e-9);
+  assert.ok(Math.abs(res.z2Polar.deg - 90) < 1e-9);
+  // (3 + 4i) * i = -4 + 3i
+  assert.equal(res.product.re, -4);
+  assert.equal(res.product.im, 3);
+  // (3 + 4i) / i = 4 - 3i
+  assert.ok(res.quotient && Math.abs(res.quotient.re - 4) < 1e-9 && Math.abs(res.quotient.im + 3) < 1e-9);
 });
