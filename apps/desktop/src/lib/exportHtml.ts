@@ -661,7 +661,9 @@ function buildMindMapMarkup(): string {
   </section>`;
 }
 
-function buildPlotArtifactMarkup(): string {
+function buildPlotArtifactMarkup(customExpr?: string): string {
+  const f1 = escapeHtml(customExpr?.trim() || 'sin(2*x) * exp(-0.18 * abs(x))');
+  const f2 = customExpr?.trim() ? '' : 'exp(-0.18 * abs(x))';
   return `
   <section class="shell-outer artifact-card" id="mushin-plot-sim" aria-label="Interactive Function Plotter">
     <div class="artifact-head">
@@ -681,12 +683,12 @@ function buildPlotArtifactMarkup(): string {
         <label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:7px;border:1px solid var(--border);background:var(--bg);font-size:12px;">
           <span style="width:8px;height:8px;border-radius:99px;background:var(--accent);flex-shrink:0;"></span>
           <span class="mono" style="color:var(--muted);">f(x) =</span>
-          <input id="plot-f1" type="text" value="sin(2*x) * exp(-0.18 * abs(x))" style="flex:1;background:transparent;border:none;outline:none;color:var(--fg);font-family:ui-monospace,monospace;font-size:12px;" />
+          <input id="plot-f1" type="text" value="${f1}" style="flex:1;background:transparent;border:none;outline:none;color:var(--fg);font-family:ui-monospace,monospace;font-size:12px;" />
         </label>
         <label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:7px;border:1px solid var(--border);background:var(--bg);font-size:12px;">
           <span style="width:8px;height:8px;border-radius:99px;background:var(--muted);flex-shrink:0;"></span>
           <span class="mono" style="color:var(--muted);">g(x) =</span>
-          <input id="plot-f2" type="text" value="exp(-0.18 * abs(x))" style="flex:1;background:transparent;border:none;outline:none;color:var(--fg);font-family:ui-monospace,monospace;font-size:12px;" />
+          <input id="plot-f2" type="text" value="${f2}" style="flex:1;background:transparent;border:none;outline:none;color:var(--fg);font-family:ui-monospace,monospace;font-size:12px;" />
         </label>
       </div>
       <div id="plot-err" class="mono" style="font-size:11px;color:#f87171;min-height:14px;margin-bottom:6px;"></div>
@@ -1710,6 +1712,8 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
     lowerContent.includes(':::artifact svd') ||
     lowerContent.includes('<!-- artifact:svd') ||
     lowerContent.includes('/svd');
+  const customPlotMatch = note.content.match(/^:::artifact\s+plot\s+(.+)$/im);
+  const customPlotExpr = customPlotMatch ? customPlotMatch[1].trim() : undefined;
   const hasPlot =
     lowerContent.includes(':::artifact plot') ||
     lowerContent.includes('<!-- artifact:plot') ||
@@ -2403,7 +2407,7 @@ export function buildPortableHtml(note: NoteItem, theme: ThemeDefinition): strin
 
     ${hasProjectile ? buildProjectileArtifactMarkup() : ''}
     ${hasSvd ? buildSvdArtifactMarkup() : ''}
-    ${hasPlot ? buildPlotArtifactMarkup() : ''}
+    ${hasPlot ? buildPlotArtifactMarkup(customPlotExpr) : ''}
     ${hasFourier ? buildFourierArtifactMarkup() : ''}
     ${hasCompute ? buildComputeArtifactMarkup() : ''}
     ${hasMatrix ? buildMatrixArtifactMarkup() : ''}

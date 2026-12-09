@@ -61,6 +61,8 @@ const mathSymbols = await loadTsModule('src/lib/mathSymbols.ts');
 const noteTemplates = await loadTsModule('src/lib/noteTemplates.ts');
 const graphAura = await loadTsModule('src/lib/graphAura.ts');
 const ambientIntent = await loadTsModule('src/lib/ambientIntent.ts');
+const symbolicMath = await loadTsModule('src/lib/symbolicMath.ts');
+const backlinks = await loadTsModule('src/lib/backlinks.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -704,4 +706,55 @@ test('ambientIntent: skims active cursor line for standalone sqrt, graph, labs, 
 
   // Does not duplicate an artifact that was just inserted
   assert.equal(ambientIntent.detectAmbientIntent('Let us graph the function\n:::artifact plot'), null);
+});
+
+test('symbolicMath: differentiates polynomials/trig/exp and solves linear, real & complex quadratics', () => {
+  const d1 = symbolicMath.symbolicDifferentiate('3x^3 - 2x^2 + 5x - 1');
+  assert.ok(d1 && d1.derivative === '9x^2 - 4x + 5');
+
+  const d2 = symbolicMath.symbolicDifferentiate('sin(3x)');
+  assert.ok(d2 && d2.derivative === '3cos(3x)');
+
+  const d3 = symbolicMath.symbolicDifferentiate('e^(4x)');
+  assert.ok(d3 && d3.derivative === '4e^{4x}');
+
+  const qReal = symbolicMath.solveAlgebraicEquation('2x^2 - 5x + 2 = 0');
+  assert.ok(qReal && qReal.kind === 'quadratic' && qReal.discriminant === 9);
+  assert.deepEqual(qReal.roots, ['2', '0.5']);
+
+  const qComplex = symbolicMath.solveAlgebraicEquation('x^2 + 2x + 5 = 0');
+  assert.ok(qComplex && qComplex.discriminant === -16 && qComplex.summary.includes('± 2i'));
+
+  const lin = symbolicMath.solveAlgebraicEquation('3x - 9 = 0');
+  assert.ok(lin && lin.kind === 'linear' && lin.roots[0] === '3');
+});
+
+test('backlinks: extracts contextual linked & unlinked mentions and converts unlinked mentions cleanly', () => {
+  const target = { id: 'a', title: 'Eigenvalues', folder: 'Math', content: '# Eigenvalues', updatedAt: '', backlinks: [] };
+  const n1 = { id: 'b', title: 'SVD', folder: 'Math', content: 'We use [[Eigenvalues]] of A^T A.', updatedAt: '', backlinks: [] };
+  const n2 = { id: 'c', title: 'Quantum', folder: 'Physics', content: 'Energy levels are eigenvalues of H.', updatedAt: '', backlinks: [] };
+  const res = backlinks.findContextualBacklinks(target, [target, n1, n2]);
+  assert.equal(res.linked.length, 1);
+  assert.equal(res.linked[0].noteId, 'b');
+  assert.equal(res.unlinked.length, 1);
+  assert.equal(res.unlinked[0].noteId, 'c');
+
+  const converted = backlinks.linkFirstUnlinkedMention(n2.content, target.title);
+  assert.ok(converted.includes('[[Eigenvalues]]'));
+});
+
+test('exportHtml: preserves custom :::artifact plot <expr> formula in exported offline HTML', () => {
+  const html = exportHtml.buildPortableHtml(
+    {
+      id: 'p1',
+      title: 'Parabola Test',
+      folder: 'Math',
+      content: '# Parabola\n\n:::artifact plot 3x^2 + 2',
+      updatedAt: '',
+      backlinks: [],
+    },
+    themes.THEMES[0],
+    'TestVault'
+  );
+  assert.ok(html.includes('value="3x^2 + 2"'));
 });

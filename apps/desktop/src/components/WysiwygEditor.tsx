@@ -1198,8 +1198,13 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const [customMathOpen, setCustomMathOpen] = useState(false);
   const [customMathLatex, setCustomMathLatex] = useState('');
 
+  const { notes, createNewNote, showToast } = useWorkspaceStore();
+
   const [slashMenu, setSlashMenu] = useState<ActiveSlashMenu | null>(null);
   const [selectedSlashIdx, setSelectedSlashIdx] = useState(0);
+
+  const [wikilinkMenu, setWikilinkMenu] = useState<ActiveSlashMenu | null>(null);
+  const [selectedWikiIdx, setSelectedWikiIdx] = useState(0);
 
   const [editingMath, setEditingMath] = useState<EditingMathState | null>(null);
   const [editDraftLatex, setEditDraftLatex] = useState('');
@@ -1209,6 +1214,28 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const isApplyingExternalRef = useRef<boolean>(false);
   const aiRequestIdRef = useRef<number>(0);
   const editPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const filteredWikiOptions = useMemo(() => {
+    if (!wikilinkMenu) return [];
+    const q = wikilinkMenu.query.trim().toLowerCase();
+    const matched = notes
+      .filter((n) => n.id !== noteId)
+      .filter((n) => !q || n.title.toLowerCase().includes(q) || n.folder.toLowerCase().includes(q))
+      .slice(0, 7)
+      .map((n) => ({ id: n.id, title: n.title, folder: n.folder, isCreate: false }));
+
+    const exactExists =
+      q.length > 0 && notes.some((n) => n.title.trim().toLowerCase() === q);
+    if (q.length >= 2 && !exactExists) {
+      matched.push({
+        id: '__create__',
+        title: wikilinkMenu.query.trim(),
+        folder: 'Create new note',
+        isCreate: true,
+      });
+    }
+    return matched;
+  }, [wikilinkMenu, notes, noteId]);
 
   const filteredSlashCommands = useMemo(() => {
     if (!slashMenu) return SLASH_COMMANDS;
@@ -1253,6 +1280,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     slashMenu,
     selectedSlashIdx,
     filteredSlashCommands,
+    wikilinkMenu,
+    selectedWikiIdx,
+    filteredWikiOptions,
     dismissedMathKey,
   });
   mathStateRef.current = {
@@ -1262,10 +1292,38 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     slashMenu,
     selectedSlashIdx,
     filteredSlashCommands,
+    wikilinkMenu,
+    selectedWikiIdx,
+    filteredWikiOptions,
     dismissedMathKey,
   };
 
   const editorRef = useRef<Editor | null>(null);
+
+  const acceptWikilink = useCallback(
+    (
+      option: { id: string; title: string; folder: string; isCreate: boolean },
+      overrideMenu?: ActiveSlashMenu | null
+    ) => {
+      const ed = editorRef.current;
+      const menu = overrideMenu ?? mathStateRef.current.wikilinkMenu;
+      if (!ed || !menu) return;
+      setWikilinkMenu(null);
+
+      if (option.isCreate) {
+        const currentNote = notes.find((n) => n.id === noteId);
+        createNewNote(option.title, currentNote?.folder || 'Inbox', `# ${option.title}\n\n`);
+        showToast(`Created & linked [[${option.title}]]`);
+      }
+
+      ed.chain()
+        .focus()
+        .deleteRange({ from: menu.pmFrom, to: menu.pmTo })
+        .insertContent(`[[${option.title}]] `)
+        .run();
+    },
+    [notes, noteId, createNewNote, showToast]
+  );
 
   const acceptSmartMath = useCallback(
     (
@@ -1892,6 +1950,22 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       setSlashMenu(null);
     }
 
+    // 1b. Check `[[` Wikilink Autocomplete trigger
+    const wikiMatch = textBefore.match(/(\[\[([^\]\n]*))$/);
+    if (wikiMatch) {
+      const fullWiki = wikiMatch[1];
+      const query = wikiMatch[2];
+      const pmTo = selection.from;
+      const pmFrom = pmTo - fullWiki.length;
+      setWikilinkMenu({ query, pmFrom, pmTo, coords });
+      setSelectedWikiIdx(0);
+      setSlashMenu(null);
+      setMathPopover(null);
+      return;
+    } else {
+      setWikilinkMenu(null);
+    }
+
     // 2. Check Smart Inline Math trigger at caret
     const match = detectMathAtCursor(textBefore, textBefore.length);
     if (match) {
@@ -2019,6 +2093,32 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           if (event.key === 'Escape') {
             event.preventDefault();
             setSlashMenu(null);
+            return true;
+          }
+        }
+
+        // 1b. `[[` Wikilink autocomplete keyboard navigation
+        if (st.wikilinkMenu) {
+          const items = st.filteredWikiOptions;
+          if (event.key === 'ArrowDown' && items.length > 0) {
+            event.preventDefault();
+            setSelectedWikiIdx((i) => (i + 1) % items.length);
+            return true;
+          }
+          if (event.key === 'ArrowUp' && items.length > 0) {
+            event.preventDefault();
+            setSelectedWikiIdx((i) => (i - 1 + items.length) % items.length);
+            return true;
+          }
+          if ((event.key === 'Enter' || event.key === 'Tab') && items.length > 0) {
+            event.preventDefault();
+            const chosen = items[Math.min(st.selectedWikiIdx, items.length - 1)];
+            if (chosen) acceptWikilink(chosen, st.wikilinkMenu);
+            return true;
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setWikilinkMenu(null);
             return true;
           }
         }
@@ -2571,6 +2671,50 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
               </form>
             )}
           </div>
+        </div>
+      )}
+
+      {/* 2b. CARET-ANCHORED `[[` WIKILINK AUTOCOMPLETE MENU */}
+      {wikilinkMenu && (
+        <div
+          style={getAnchoredBelowStyle(wikilinkMenu.coords, 280)}
+          className="apple-glass w-[280px] max-w-[calc(100vw-32px)] rounded-[12px] p-1.5 shadow-2xl"
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <div className="px-2 py-1 flex items-center justify-between text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+            <span>Link Note</span>
+            <span className="mono lowercase">[[{wikilinkMenu.query}</span>
+          </div>
+          {filteredWikiOptions.length === 0 ? (
+            <div className="px-2.5 py-2.5 text-[12px] text-[var(--muted)]">
+              Type a note title to link or create…
+            </div>
+          ) : (
+            <div className="space-y-0.5 mt-0.5 max-h-56 overflow-y-auto">
+              {filteredWikiOptions.map((opt, idx) => {
+                const active = idx === Math.min(selectedWikiIdx, filteredWikiOptions.length - 1);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => acceptWikilink(opt)}
+                    onMouseEnter={() => setSelectedWikiIdx(idx)}
+                    className="w-full px-2.5 py-1.5 rounded-[7px] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                    style={{
+                      backgroundColor: active ? 'var(--surface-elevated)' : 'transparent',
+                    }}
+                  >
+                    <span className="text-[12.5px] fw-510 text-[var(--fg)] truncate">
+                      {opt.isCreate ? `+ Create "${opt.title}"` : opt.title}
+                    </span>
+                    <span className="mono text-[10px] text-[var(--meta)] shrink-0">
+                      {opt.folder}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

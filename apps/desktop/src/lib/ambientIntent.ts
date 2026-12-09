@@ -1,3 +1,5 @@
+import { solveAlgebraicEquation, symbolicDifferentiate } from './symbolicMath';
+
 export type AmbientIntentKind = 'artifact' | 'math' | 'snippet' | 'structure';
 
 export interface AmbientIntentSuggestion {
@@ -235,6 +237,36 @@ export function detectAmbientIntent(
 
   if (!targetLine || targetLine.length < 3) return null;
   if (targetLine.startsWith('$$') || targetLine.startsWith('|')) return null;
+
+  // 0a. Instant offline symbolic differentiation: "diff 3x^3 - 2x^2" or "differentiate sin(3x)"
+  const symDiffMatch = targetLine.match(/\b(?:diff|differentiate|d\/dx)\s+(?:of\s+)?([A-Za-z0-9+\-*/^(). ]{2,42})$/i);
+  if (symDiffMatch) {
+    const diffRes = symbolicDifferentiate(symDiffMatch[1]);
+    if (diffRes) {
+      return {
+        id: `sym-diff-${diffRes.input}`,
+        kind: 'math',
+        title: `d/dx = ${diffRes.derivative}`,
+        subtitle: 'Insert symbolic derivative (offline)',
+        insertMarkdown: `$$${diffRes.latex}$$`,
+      };
+    }
+  }
+
+  // 0b. Instant offline algebraic solver: "solve 2x^2 - 5x + 2 = 0"
+  const symSolveMatch = targetLine.match(/\bsolve\s+([A-Za-z0-9+\-*/^.= ]{3,42})$/i);
+  if (symSolveMatch) {
+    const solveRes = solveAlgebraicEquation(symSolveMatch[1]);
+    if (solveRes) {
+      return {
+        id: `sym-solve-${solveRes.input}`,
+        kind: 'math',
+        title: `Solve → ${solveRes.summary}`,
+        subtitle: `Insert ${solveRes.steps.length}-step LaTeX derivation`,
+        insertMarkdown: `$$${solveRes.latex}$$\n\n${solveRes.steps.map((s) => `- ${s}`).join('\n')}`,
+      };
+    }
+  }
 
   // 0. Dynamic function plotter with explicit expression:
   //    "graph 3x^2 + 2", "create a graph for 3x^2 + 2", "plot y = sin(x)/x", "sketch f(x) = x^3 - 2x"

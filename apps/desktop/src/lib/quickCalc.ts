@@ -2,9 +2,10 @@ import { compileMathFn } from './mathEval';
 import { convertUnitByName, formatConvertedValue } from './unitConverter';
 import { computeMolarMass, searchElements, formatIsotopeLatex } from './periodicTable';
 import { searchStemConstants } from './stemConstants';
+import { solveAlgebraicEquation, symbolicDifferentiate } from './symbolicMath';
 
 export interface QuickCalcResult {
-  kind: 'math' | 'unit' | 'base' | 'element' | 'molar' | 'constant';
+  kind: 'math' | 'unit' | 'base' | 'element' | 'molar' | 'constant' | 'symbolic';
   label: string;
   value: string;
   insertText: string;
@@ -14,6 +15,36 @@ export interface QuickCalcResult {
 export function evaluateQuickQuery(raw: string): QuickCalcResult | null {
   const q = raw.trim();
   if (!q) return null;
+
+  // 0a. Symbolic differentiation: "diff 3x^3 - 2x^2 + 5x" or "d/dx sin(3x)"
+  const diffMatch = q.match(/^(?:diff|deriv|d\/dx)\s+(.+)$/i);
+  if (diffMatch) {
+    const res = symbolicDifferentiate(diffMatch[1]);
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: `d/dx (${res.input})`,
+        value: res.derivative,
+        insertText: `$$${res.latex}$$`,
+        detail: res.steps[0]?.replace(/\$/g, ''),
+      };
+    }
+  }
+
+  // 0b. Step-by-step algebraic equation solver: "solve 2x^2 - 5x + 2 = 0"
+  const solveMatch = q.match(/^solve\s+(.+)$/i);
+  if (solveMatch) {
+    const res = solveAlgebraicEquation(solveMatch[1]);
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: `Solve ${res.input}`,
+        value: res.summary,
+        insertText: `$$${res.latex}$$\n\n${res.steps.map((s) => `- ${s}`).join('\n')}`,
+        detail: `${res.kind} · ${res.steps.length} steps`,
+      };
+    }
+  }
 
   // 1. Element lookup: "elem Au" or "el 79"
   const elemMatch = q.match(/^(?:elem|element|el)\s+(.+)$/i);

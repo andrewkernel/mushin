@@ -52,6 +52,10 @@ import {
   type AmbientIntentSuggestion,
 } from '../lib/ambientIntent';
 import {
+  findContextualBacklinks,
+  linkFirstUnlinkedMention,
+} from '../lib/backlinks';
+import {
   computeLineDelta,
   listSnapshots,
   saveSnapshot,
@@ -180,6 +184,7 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   const {
     notes,
     activeNoteId,
+    setActiveNote,
     updateNoteContent,
     useSerifHeadings,
     themeId,
@@ -333,6 +338,11 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   const readability = useMemo(
     () => analyzeNoteReadability(activeContent ?? ''),
     [activeContent]
+  );
+
+  const contextualBacklinks = useMemo(
+    () => (note ? findContextualBacklinks(note, notes) : { linked: [], unlinked: [] }),
+    [note, notes]
   );
 
   const findMatchCount = useMemo(() => {
@@ -1213,23 +1223,96 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
                 <SvdArtifact onExport={onExportHtml} />
               )}
 
-              {/* Backlinks Footer */}
-              {note.backlinks.length > 0 && (
-                <div className="mt-10 pt-5 border-t border-[var(--border-soft)]">
-                  <div className="text-[11px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510 mb-2.5">
-                    Linked Concepts ({note.backlinks.length})
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {note.backlinks.map((bl) => (
-                      <button
-                        key={bl}
-                        onClick={() => setMode('graph')}
-                        className="btn-quiet px-3 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[12px] text-[var(--fg-2)] hover:text-[var(--fg)]"
-                      >
-                        {bl}
-                      </button>
-                    ))}
-                  </div>
+              {/* Contextual Backlinks & Unlinked Mentions Footer */}
+              {(contextualBacklinks.linked.length > 0 ||
+                contextualBacklinks.unlinked.length > 0 ||
+                note.backlinks.length > 0) && (
+                <div className="no-print mt-10 pt-5 border-t border-[var(--border-soft)] space-y-4">
+                  {contextualBacklinks.linked.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+                        Linked Mentions ({contextualBacklinks.linked.length})
+                      </div>
+                      <div className="space-y-1.5">
+                        {contextualBacklinks.linked.map((occ) => (
+                          <button
+                            key={`lm-${occ.noteId}`}
+                            type="button"
+                            onClick={() => setActiveNote(occ.noteId)}
+                            className="w-full text-left px-3 py-2 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface)] hover:border-[var(--accent)] transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[12px]">
+                              <span className="fw-510 text-[var(--fg)] truncate">{occ.noteTitle}</span>
+                              <span className="mono text-[10px] text-[var(--meta)] shrink-0">{occ.folder}</span>
+                            </div>
+                            <div className="text-[11.5px] text-[var(--muted)] mt-0.5 line-clamp-2">
+                              {occ.snippet}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {contextualBacklinks.unlinked.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+                        Unlinked Mentions ({contextualBacklinks.unlinked.length})
+                      </div>
+                      <div className="space-y-1.5">
+                        {contextualBacklinks.unlinked.map((occ) => (
+                          <div
+                            key={`um-${occ.noteId}`}
+                            className="px-3 py-2 rounded-[8px] border border-[var(--border-soft)] bg-[var(--surface)]/60 flex items-start justify-between gap-3"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setActiveNote(occ.noteId)}
+                              className="min-w-0 flex-1 text-left cursor-pointer"
+                            >
+                              <div className="text-[12px] fw-510 text-[var(--fg-2)] hover:text-[var(--fg)] truncate">
+                                {occ.noteTitle}
+                              </div>
+                              <div className="text-[11.5px] text-[var(--muted)] mt-0.5 line-clamp-2">
+                                {occ.snippet}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const src = notes.find((n) => n.id === occ.noteId);
+                                if (!src) return;
+                                updateNoteContent(src.id, linkFirstUnlinkedMention(src.content, note.title));
+                                showToast(`Linked [[${note.title}]] in "${src.title}"`);
+                              }}
+                              className="apple-toolbar-btn !h-6 !px-2 !text-[11px] shrink-0"
+                            >
+                              Link
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {contextualBacklinks.linked.length === 0 && note.backlinks.length > 0 && (
+                    <div>
+                      <div className="text-[11px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510 mb-2">
+                        Linked Concepts ({note.backlinks.length})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {note.backlinks.map((bl) => (
+                          <button
+                            key={bl}
+                            onClick={() => setMode('graph')}
+                            className="btn-quiet px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[12px] text-[var(--fg-2)] hover:text-[var(--fg)] cursor-pointer"
+                          >
+                            {bl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

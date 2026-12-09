@@ -44,6 +44,7 @@ import { MushinLogo } from './components/MushinLogo';
 import { EditorView } from './components/EditorView';
 import { Overlays } from './components/Overlays';
 import { OnboardingModal } from './components/OnboardingModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 const GraphView = lazy(() => import('./components/GraphView').then((m) => ({ default: m.GraphView })));
 const AudioView = lazy(() => import('./components/AudioView').then((m) => ({ default: m.AudioView })));
@@ -1523,26 +1524,30 @@ export const App: React.FC = () => {
         {/* Workspace Stage + Optional Right Drawer */}
         <div className="flex-1 min-h-0 flex overflow-hidden">
           <main className="flex-1 min-w-0 h-full overflow-hidden">
-            <Suspense fallback={<div className="h-full w-full bg-[var(--bg)]" />}>
-              {mode === 'editor' && <EditorView onExportHtml={handleExportHtml} />}
-              {mode === 'graph' && <GraphView />}
-              {mode === 'audio' && <AudioView />}
-              {mode === 'practice' && <PracticeView />}
-              {mode === 'planner' && <StudyPlannerView />}
-              {mode === 'settings' && <SettingsView />}
-            </Suspense>
+            <ErrorBoundary key={`${mode}-${activeNoteId || ''}`} scope={modeTitle[mode]}>
+              <Suspense fallback={<div className="h-full w-full bg-[var(--bg)]" />}>
+                {mode === 'editor' && <EditorView onExportHtml={handleExportHtml} />}
+                {mode === 'graph' && <GraphView />}
+                {mode === 'audio' && <AudioView />}
+                {mode === 'practice' && <PracticeView />}
+                {mode === 'planner' && <StudyPlannerView />}
+                {mode === 'settings' && <SettingsView />}
+              </Suspense>
+            </ErrorBoundary>
           </main>
 
           {/* Keep RightSidebar mounted once opened so closing ⌘L never drops live Codex streams */}
           {hasMountedRightSidebar && (
             <div className={rightSidebarOpen ? 'flex shrink-0 h-full' : 'hidden'}>
-              <Suspense
-                fallback={
-                  <div className="w-[340px] shrink-0 border-l border-[var(--border)] bg-[var(--rail)]" />
-                }
-              >
-                <RightSidebar />
-              </Suspense>
+              <ErrorBoundary scope="Inspector & AI Drawer">
+                <Suspense
+                  fallback={
+                    <div className="w-[340px] shrink-0 border-l border-[var(--border)] bg-[var(--rail)]" />
+                  }
+                >
+                  <RightSidebar />
+                </Suspense>
+              </ErrorBoundary>
             </div>
           )}
         </div>
