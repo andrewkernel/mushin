@@ -81,6 +81,10 @@ const noteTransclusion = await loadTsModule('src/lib/noteTransclusion.ts');
 const pidMath = await loadTsModule('src/lib/pidMath.ts');
 const titrationMath = await loadTsModule('src/lib/titrationMath.ts');
 const bayesMath = await loadTsModule('src/lib/bayesMath.ts');
+const jupyterCodec = await loadTsModule('src/lib/jupyterCodec.ts');
+const academicTemplates = await loadTsModule('src/lib/academicTemplates.ts');
+const matrixDecomp = await loadTsModule('src/lib/matrixDecomp.ts');
+const glossaryEngine = await loadTsModule('src/lib/glossaryEngine.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -1108,4 +1112,57 @@ test('SPEC-049, 053, 057 (pidMath, titrationMath, bayesMath): simulates PID, exa
 
   const bayes = bayesMath.computeBayesAnalysis({ prior: 0.01, sensitivity: 0.99, specificity: 0.99 });
   assert.ok(Math.abs(bayes.posteriorPositive - 0.5) < 0.01);
+});
+
+test('SPEC-141, 142, 143 (jupyterCodec & academicTemplates): round-trips .ipynb, builds IEEE .tex & HTML slides', () => {
+  const md = '# Intro\n\nSome text.\n\n```python\nprint(2 + 2)\n```\n\n---\n\n## Slide 2\nKey point.';
+  const nb = jupyterCodec.markdownToIpynb('Demo', md);
+  assert.equal(nb.nbformat, 4);
+  assert.equal(nb.cells.some((c) => c.cell_type === 'code'), true);
+
+  const back = jupyterCodec.ipynbToMarkdown(JSON.stringify(nb));
+  assert.ok(back && back.markdown.includes('print(2 + 2)'));
+
+  const tex = academicTemplates.buildAcademicLatexDocument({ template: 'ieee', title: 'Test Paper', markdown: md });
+  assert.ok(tex.includes('\\documentclass[conference]{IEEEtran}'));
+  assert.ok(tex.includes('\\section{Intro}'));
+
+  const slides = academicTemplates.buildSlideDeckHtml('Demo', md);
+  assert.ok(slides.includes('data-idx="1"'));
+  assert.ok(slides.includes('ArrowRight'));
+});
+
+test('SPEC-023 (matrixDecomp): computes exact LU, QR, Cholesky, and RREF decompositions', () => {
+  const A = [[4, 12, -16], [12, 37, -43], [-16, -43, 98]];
+  const chol = matrixDecomp.choleskyDecomposition(A);
+  assert.ok(chol);
+  assert.ok(Math.abs(chol[0][0] - 2) < 1e-6);
+  assert.ok(Math.abs(chol[1][0] - 6) < 1e-6);
+  assert.ok(Math.abs(chol[2][2] - 3) < 1e-6);
+
+  const lu = matrixDecomp.luDecomposition([[2, 3], [4, 9]]);
+  assert.ok(lu);
+  assert.ok(Math.abs(lu.L[1][0] - 2) < 1e-6);
+  assert.ok(Math.abs(lu.U[1][1] - 3) < 1e-6);
+
+  const qr = matrixDecomp.qrDecomposition([[1, 1], [0, 1]]);
+  assert.ok(qr);
+  assert.ok(Math.abs(qr.Q[0][0] - 1) < 1e-6);
+
+  const rref = matrixDecomp.rrefMatrix([[2, 4], [1, 3]]);
+  assert.ok(Math.abs(rref[0][0] - 1) < 1e-6 && Math.abs(rref[0][1]) < 1e-6);
+});
+
+test('SPEC-096 & SPEC-097 (glossaryEngine): extracts bolded definitions and cross-note LaTeX symbol counts', () => {
+  const notes = [
+    { id: '1', title: 'Quantum', folder: 'Physics', updatedAt: 'Now', tags: [], content: '- **Hamiltonian**: Total energy operator $\\psi$ and $\\hbar$.' },
+    { id: '2', title: 'Waves', folder: 'Physics', updatedAt: 'Now', tags: [], content: 'Wavefunction $\\psi$ oscillates with $\\omega$.' },
+  ];
+  const gloss = glossaryEngine.extractConceptGlossary(notes);
+  assert.equal(gloss.length, 1);
+  assert.equal(gloss[0].term, 'Hamiltonian');
+
+  const syms = glossaryEngine.extractSymbolTable(notes);
+  assert.equal(syms[0].symbol, '\\psi');
+  assert.equal(syms[0].count, 2);
 });

@@ -19,6 +19,13 @@ import {
 } from '../lib/textTransforms';
 import { ambientAudio, type AmbientMode } from '../lib/ambientAudio';
 import { exportVaultBibtex, extractVaultCitations } from '../lib/citations';
+import { markdownToIpynb } from '../lib/jupyterCodec';
+import { buildAcademicLatexDocument, buildSlideDeckHtml } from '../lib/academicTemplates';
+import {
+  extractConceptGlossary,
+  extractSymbolTable,
+  formatGlossaryMarkdown,
+} from '../lib/glossaryEngine';
 import {
   exportFormulaIndexMarkdown,
   extractVaultFormulaIndex,
@@ -266,6 +273,77 @@ export const Overlays: React.FC<OverlaysProps> = ({ onOpenVault, onExportHtml })
               ? `Copied ${refs.length} BibTeX citation(s) to clipboard`
               : 'No DOIs, arXiv IDs, or [@keys] found in vault yet'
           );
+        },
+      },
+      {
+        label: 'Export Active Note as Jupyter Notebook (.ipynb)',
+        group: 'Share',
+        run: () => {
+          if (!activeNote) return;
+          const nb = JSON.stringify(markdownToIpynb(activeNote.title, activeNote.content), null, 2);
+          if (window.mushin?.exportTextFile) {
+            void window.mushin.exportTextFile(`${activeNote.title}.ipynb`, nb, 'Jupyter Notebook', 'ipynb');
+          } else {
+            void navigator.clipboard?.writeText(nb);
+          }
+          showToast(`Exported "${activeNote.title}.ipynb"`);
+        },
+      },
+      {
+        label: 'Export Active Note as Interactive Slide Deck (.html)',
+        group: 'Share',
+        run: () => {
+          if (!activeNote) return;
+          const html = buildSlideDeckHtml(activeNote.title, activeNote.content);
+          if (window.mushin?.exportPortableHtml) {
+            void window.mushin.exportPortableHtml(`${activeNote.title}-slides.html`, html);
+          } else {
+            void navigator.clipboard?.writeText(html);
+          }
+          showToast(`Exported "${activeNote.title}" slide deck`);
+        },
+      },
+      {
+        label: 'Export Active Note as IEEE Conference LaTeX (.tex)',
+        group: 'Share',
+        run: () => {
+          if (!activeNote) return;
+          const tex = buildAcademicLatexDocument({
+            template: 'ieee',
+            title: activeNote.title,
+            markdown: activeNote.content,
+          });
+          if (window.mushin?.exportTextFile) {
+            void window.mushin.exportTextFile(`${activeNote.title}-ieee.tex`, tex, 'LaTeX Paper', 'tex');
+          } else {
+            void navigator.clipboard?.writeText(tex);
+          }
+          showToast(`Exported IEEE LaTeX for "${activeNote.title}"`);
+        },
+      },
+      {
+        label: 'Generate Vault Concept Glossary Note',
+        group: 'STEM',
+        run: () => {
+          const entries = extractConceptGlossary(notes);
+          const md = formatGlossaryMarkdown(entries);
+          createNewNote('Vault Concept Glossary', 'Study Guides', md);
+          setMode('editor');
+          showToast(`Compiled ${entries.length} glossary definitions`);
+        },
+      },
+      {
+        label: 'Copy Cross-Note LaTeX Symbol Table',
+        group: 'STEM',
+        run: () => {
+          const syms = extractSymbolTable(notes);
+          const md = [
+            '| Symbol | Uses | Notes |',
+            '| --- | --- | --- |',
+            ...syms.slice(0, 30).map((s) => `| $${s.symbol}$ (\`${s.symbol}\`) | ${s.count} | ${s.notes.slice(0, 3).join(', ')} |`),
+          ].join('\n');
+          void navigator.clipboard?.writeText(md);
+          showToast(`Copied ${syms.length} vault symbols as Markdown table`);
         },
       },
       { label: 'Show Keyboard Shortcuts Cheat Sheet (⌘/)', group: 'Help', run: () => setShortcutsModalOpen(true) },
