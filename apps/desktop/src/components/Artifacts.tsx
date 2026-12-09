@@ -7,6 +7,7 @@ import { analyzeMatrix2x2 } from '../lib/matrixMath';
 import { analyzeCalculusFn } from '../lib/calculusMath';
 import { analyzeRcCircuit } from '../lib/circuitMath';
 import { analyzeStoichiometry } from '../lib/chemMath';
+import { computeLinearRegression, DEFAULT_LAB_DATA } from '../lib/regressionMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -1654,6 +1655,104 @@ export const ChemArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
         ) : (
           <div className="text-[12px] text-red-400">{res.error}</div>
         )}
+      </div>
+    </div>
+  );
+};
+
+
+export const RegressionArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [raw, setRaw] = useState(DEFAULT_LAB_DATA);
+  const fit = useMemo(() => computeLinearRegression(raw), [raw]);
+
+  const { plotPts, fitLine } = useMemo(() => {
+    if (!fit.ok || fit.points.length < 2) return { plotPts: [], fitLine: null };
+    const w = 320;
+    const h = 172;
+    const pad = 22;
+    const xs = fit.points.map((p) => p.x);
+    const ys = fit.points.map((p) => p.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const spanX = Math.max(1e-6, maxX - minX);
+    const spanY = Math.max(1e-6, maxY - minY);
+    const sx = (x: number) => pad + ((x - minX) / spanX) * (w - pad * 2);
+    const sy = (y: number) => h - pad - ((y - minY) / spanY) * (h - pad * 2);
+
+    return {
+      plotPts: fit.points.map((p) => ({ cx: sx(p.x), cy: sy(p.y), x: p.x, y: p.y })),
+      fitLine: {
+        x1: sx(minX),
+        y1: sy(fit.slope * minX + fit.intercept),
+        x2: sx(maxX),
+        y2: sy(fit.slope * maxX + fit.intercept),
+      },
+    };
+  }, [fit]);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">Lab Data &amp; Linear Regression Fit</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive Artifact
+          </span>
+        </div>
+        {onExport && (
+          <button
+            onClick={onExport}
+            className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+          >
+            <Download className="w-3 h-3" />
+            <span>Export</span>
+          </button>
+        )}
+      </div>
+
+      <div className="shell-inner p-3 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
+          <textarea
+            value={raw}
+            onChange={(e) => setRaw(e.target.value)}
+            rows={7}
+            spellCheck={false}
+            placeholder="x, y (one pair per line)"
+            className="w-full p-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg)] mono text-[12px] leading-[1.55] text-[var(--fg)] outline-none focus:border-[var(--accent)] resize-y select-text"
+          />
+          <svg viewBox="0 0 320 172" className="w-full h-[172px] rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            {fitLine && (
+              <line
+                x1={fitLine.x1}
+                y1={fitLine.y1}
+                x2={fitLine.x2}
+                y2={fitLine.y2}
+                stroke="var(--accent)"
+                strokeWidth="2"
+              />
+            )}
+            {plotPts.map((pt, idx) => (
+              <circle key={idx} cx={pt.cx} cy={pt.cy} r="4" fill="var(--fg)" stroke="var(--accent)" strokeWidth="1.5" />
+            ))}
+          </svg>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-soft)] mono text-[11px]">
+          {fit.ok ? (
+            <>
+              <span className="text-[var(--accent)] fw-510">
+                y = {fit.slope.toFixed(4)}x {fit.intercept >= 0 ? '+' : '−'} {Math.abs(fit.intercept).toFixed(4)}
+              </span>
+              <span className="text-[var(--muted)]">
+                R² = <strong className="text-[var(--fg)]">{fit.rSquared.toFixed(4)}</strong> · r = {fit.pearsonR.toFixed(4)} · RMSE = {fit.rmse.toFixed(4)}
+              </span>
+            </>
+          ) : (
+            <span className="text-red-400">{fit.error}</span>
+          )}
+        </div>
       </div>
     </div>
   );

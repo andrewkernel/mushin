@@ -53,6 +53,7 @@ import {
   MatrixArtifact,
   ProbabilityArtifact,
   ProjectileArtifact,
+  RegressionArtifact,
   SvdArtifact,
 } from './Artifacts';
 
@@ -137,8 +138,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit | chem
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit | chem | regress
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -154,7 +155,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'matrix'
             | 'calc'
             | 'circuit'
-            | 'chem',
+            | 'chem'
+            | 'regress',
         },
       });
       i++;
@@ -380,7 +382,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress'].includes(rawKind)
           ? rawKind
           : 'projectile';
         out.push(`:::artifact ${kind}`);
@@ -574,6 +576,14 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <Sparkles className="w-4 h-4" />,
   },
   {
+    id: 'regress',
+    command: '/regress',
+    title: 'Lab Data & Linear Regression',
+    description: 'Paste (x, y) data for OLS y = mx + b, R², RMSE & scatter plot',
+    keywords: ['regress', 'regression', 'lab', 'fit', 'scatter', 'data', 'stats', 'artifact'],
+    icon: <TrendingUp className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -728,6 +738,8 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <CircuitArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'chem' ? (
         <ChemArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'regress' ? (
+        <RegressionArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1572,6 +1584,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'chem' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'regress': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'regress' } },
             { type: 'paragraph' },
           ])
           .run();

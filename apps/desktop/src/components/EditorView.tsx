@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { THEMES } from '../lib/themes';
+import { QUICK_MATH_SYMBOLS } from '../lib/mathSymbols';
 import {
   computeLineDelta,
   listSnapshots,
@@ -160,6 +161,7 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
   const [snapshots, setSnapshots] = useState<NoteSnapshot[]>([]);
   const [splitNoteId, setSplitNoteId] = useState<string | null>(null);
   const [speaking, setSpeaking] = useState(false);
+  const [symbolsOpen, setSymbolsOpen] = useState(false);
   const [attachment, setAttachment] = useState<{
     name: string;
     kind: 'pdf' | 'image';
@@ -544,6 +546,18 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
             <span>{speaking ? 'Stop' : 'Listen'}</span>
           </button>
           <button
+            onClick={() => setSymbolsOpen((v) => !v)}
+            title="Toggle Quick LaTeX Symbol Bar"
+            className={`btn-quiet flex items-center gap-1 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
+              symbolsOpen
+                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
+          >
+            <span className="mono">Σ</span>
+            <span>Symbols</span>
+          </button>
+          <button
             onClick={() => setMode('graph')}
             className="btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[12px] text-[var(--muted)] hover:text-[var(--fg)] shrink-0"
           >
@@ -641,6 +655,26 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
           ))}
         </div>
       </div>
+
+      {/* Collapsible Quick LaTeX Symbol Bar */}
+      {symbolsOpen && (
+        <div className="no-print px-6 py-2 border-b border-[var(--border-soft)] bg-[var(--rail)] flex items-center gap-1 flex-wrap shrink-0">
+          {QUICK_MATH_SYMBOLS.map((sym) => (
+            <button
+              key={sym.title}
+              type="button"
+              title={`${sym.title}: $${sym.latex}$`}
+              onClick={() => {
+                updateNoteContent(note.id, `${note.content.trimEnd()} $${sym.latex}$`);
+                showToast(`Inserted ${sym.label}`);
+              }}
+              className="btn-quiet h-7 min-w-[28px] px-2 rounded-[5px] border border-[var(--border-soft)] bg-[var(--bg)] hover:border-[var(--accent)] text-[12px] mono text-[var(--fg)]"
+            >
+              {sym.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Main Editor Stage (+ Optional Side-by-Side Split Reference & Version History Drawer) */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">

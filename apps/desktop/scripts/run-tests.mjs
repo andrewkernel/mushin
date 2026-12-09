@@ -41,6 +41,7 @@ const calculusMath = await loadTsModule('src/lib/calculusMath.ts');
 const vaultStats = await loadTsModule('src/lib/vaultStats.ts');
 const circuitMath = await loadTsModule('src/lib/circuitMath.ts');
 const chemMath = await loadTsModule('src/lib/chemMath.ts');
+const regressionMath = await loadTsModule('src/lib/regressionMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -393,4 +394,12 @@ test('chemMath: parses parenthesized chemical formulas and computes molar mass &
 
   const bad = chemMath.analyzeStoichiometry('NotAFormula123');
   assert.equal(bad.ok, false);
+});
+
+test('regressionMath: computes exact OLS slope, intercept & R^2 for linear lab data', () => {
+  const fit = regressionMath.computeLinearRegression('0, 1\n1, 3\n2, 5\n3, 7');
+  assert.equal(fit.ok, true);
+  assert.ok(Math.abs(fit.slope - 2) < 1e-9);
+  assert.ok(Math.abs(fit.intercept - 1) < 1e-9);
+  assert.ok(Math.abs(fit.rSquared - 1) < 1e-9);
 });
