@@ -12,6 +12,16 @@ import { checkDimensionalConsistency } from './dimensionalAnalysis';
 import { computeDescriptiveStats, parseNumericDataset } from './statsMath';
 import { generateTruthTable } from './truthTableMath';
 import { analyzeDnaSequence } from './bioMath';
+import {
+  balanceChemicalEquation,
+  eulerTotient,
+  isPrimeNumber,
+  modInverse,
+  propagateSingleVarError,
+  solveMasterTheorem,
+} from './stemSolvers';
+import { binomialPmf, normalCdf, normalInvCdf, poissonPmf } from './probDistMath';
+import { verifyAlgebraicDerivation } from './algebraChecker';
 
 export interface QuickCalcResult {
   kind: 'math' | 'unit' | 'base' | 'element' | 'molar' | 'constant' | 'symbolic';
@@ -147,6 +157,154 @@ export function evaluateQuickQuery(raw: string): QuickCalcResult | null {
         detail: `RevComp: ${bio.reverseComplement}`,
       };
     }
+  }
+
+  // 0i. SPEC-034: Chemical equation balancer ("balance Fe + O2 -> Fe2O3")
+  const balMatch = q.match(/^balance\s+(.+)$/i);
+  if (balMatch) {
+    const res = balanceChemicalEquation(balMatch[1]);
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: 'Balanced Chemical Equation',
+        value: res.balanced,
+        insertText: `$$${res.latex}$$`,
+        detail: `Coefficients: [${res.coefficients.join(', ')}]`,
+      };
+    }
+  }
+
+  // 0j. SPEC-036: Master Theorem solver ("master 2, 2, 1")
+  const masterMatch = q.match(/^master\s+([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)$/i);
+  if (masterMatch) {
+    const res = solveMasterTheorem(Number(masterMatch[1]), Number(masterMatch[2]), Number(masterMatch[3]));
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: `Master Theorem (Case ${res.masterCase})`,
+        value: res.complexity,
+        insertText: `$$${res.latex}$$`,
+        detail: res.explanation,
+      };
+    }
+  }
+
+  // 0k. SPEC-040: Inline algebraic derivation verifier ("check (x+1)^2 = x^2 + 2*x + 1")
+  const checkMatch = q.match(/^check\s+(.+)$/i);
+  if (checkMatch) {
+    const res = verifyAlgebraicDerivation(checkMatch[1]);
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: 'Algebraic Derivation Check',
+        value: res.summary,
+        insertText: `> ${res.summary}`,
+        detail: `${res.steps.length} step(s) probed across 8 domain points`,
+      };
+    }
+  }
+
+  // 0l. SPEC-033: Lab error propagation ("errprop x^2, 3, 0.1")
+  const errMatch = q.match(/^errprop\s+([^,]+),\s*([-+\d.]+),\s*([\d.]+)$/i);
+  if (errMatch) {
+    const res = propagateSingleVarError(errMatch[1].trim(), Number(errMatch[2]), Number(errMatch[3]));
+    if (res) {
+      return {
+        kind: 'symbolic',
+        label: `Error Propagation f(x) = ${errMatch[1].trim()}`,
+        value: res.formatted,
+        insertText: `$${res.value.toPrecision(5)} \\pm ${res.uncertainty.toPrecision(3)}$ (${res.relativePct.toFixed(2)}\\%)`,
+        detail: `Evaluated at x = ${errMatch[2]} ± ${errMatch[3]}`,
+      };
+    }
+  }
+
+  // 0m. SPEC-039: Probability distributions ("normcdf 1.96", "zscore 0.975", "binom 3,10,0.5", "poisson 2,3.5")
+  const normMatch = q.match(/^normcdf\s+([-+\d.]+)(?:[,\s]+([-+\d.]+)[,\s]+([\d.]+))?$/i);
+  if (normMatch) {
+    const x = Number(normMatch[1]);
+    const mu = normMatch[2] ? Number(normMatch[2]) : 0;
+    const sd = normMatch[3] ? Number(normMatch[3]) : 1;
+    const p = normalCdf(x, mu, sd);
+    return {
+      kind: 'symbolic',
+      label: `Normal CDF Φ(${x})`,
+      value: `P(X ≤ ${x}) = ${p.toFixed(6)}`,
+      insertText: `$P(X \\le ${x}) = ${p.toFixed(6)}$`,
+      detail: `Upper tail: ${(1 - p).toFixed(6)}`,
+    };
+  }
+  const zMatch = q.match(/^(?:zscore|norminv)\s+([\d.]+)$/i);
+  if (zMatch) {
+    const p = Number(zMatch[1]);
+    if (p > 0 && p < 1) {
+      const z = normalInvCdf(p);
+      return {
+        kind: 'symbolic',
+        label: `Standard Normal Quantile (p=${p})`,
+        value: `z = ${z.toFixed(5)}`,
+        insertText: `$z_{${p}} = ${z.toFixed(5)}$`,
+      };
+    }
+  }
+  const binomMatch = q.match(/^binom\s+(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)$/i);
+  if (binomMatch) {
+    const k = Number(binomMatch[1]);
+    const n = Number(binomMatch[2]);
+    const p = Number(binomMatch[3]);
+    const pmf = binomialPmf(k, n, p);
+    return {
+      kind: 'symbolic',
+      label: `Binomial PMF (n=${n}, p=${p})`,
+      value: `P(X = ${k}) = ${pmf.toFixed(6)}`,
+      insertText: `$P(X = ${k}) = ${pmf.toFixed(6)}$`,
+    };
+  }
+  const poisMatch = q.match(/^poisson\s+(\d+)\s*,\s*([\d.]+)$/i);
+  if (poisMatch) {
+    const k = Number(poisMatch[1]);
+    const lam = Number(poisMatch[2]);
+    const pmf = poissonPmf(k, lam);
+    return {
+      kind: 'symbolic',
+      label: `Poisson PMF (λ=${lam})`,
+      value: `P(X = ${k}) = ${pmf.toFixed(6)}`,
+      insertText: `$P(X = ${k}) = ${pmf.toFixed(6)}$`,
+    };
+  }
+
+  // 0n. SPEC-029: Number theory ("modinv 3, 11", "phi 36", "prime 997")
+  const modInvMatch = q.match(/^modinv\s+([-+]?\d+)\s*,\s*(\d+)$/i);
+  if (modInvMatch) {
+    const inv = modInverse(Number(modInvMatch[1]), Number(modInvMatch[2]));
+    return {
+      kind: 'symbolic',
+      label: `Modular Inverse ${modInvMatch[1]}⁻¹ mod ${modInvMatch[2]}`,
+      value: inv !== null ? String(inv) : 'No inverse (gcd ≠ 1)',
+      insertText: inv !== null ? `$${modInvMatch[1]}^{-1} \\equiv ${inv} \\pmod{${modInvMatch[2]}}$` : 'No modular inverse',
+    };
+  }
+  const phiMatch = q.match(/^phi\s+(\d+)$/i);
+  if (phiMatch) {
+    const n = Number(phiMatch[1]);
+    const v = eulerTotient(n);
+    return {
+      kind: 'symbolic',
+      label: `Euler Totient φ(${n})`,
+      value: String(v),
+      insertText: `$\\varphi(${n}) = ${v}$`,
+    };
+  }
+  const primeMatch = q.match(/^prime\s+(\d+)$/i);
+  if (primeMatch) {
+    const n = Number(primeMatch[1]);
+    const ok = isPrimeNumber(n);
+    return {
+      kind: 'symbolic',
+      label: `Primality Test (${n})`,
+      value: ok ? `${n} is Prime` : `${n} is Composite`,
+      insertText: ok ? `${n} is prime` : `${n} is composite`,
+    };
   }
 
   // 1. Element lookup: "elem Au" or "el 79"

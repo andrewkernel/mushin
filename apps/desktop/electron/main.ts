@@ -150,6 +150,23 @@ function createWindow() {
     mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) {
+      void shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    const devOrigin = devUrl ? new URL(devUrl).origin : null;
+    const isAllowed =
+      targetUrl.startsWith('file://') ||
+      (devOrigin !== null && targetUrl.startsWith(devOrigin));
+    if (!isAllowed) {
+      event.preventDefault();
+    }
+  });
+
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
   });
@@ -203,9 +220,20 @@ async function writeFileAtomic(filePath: string, content: string): Promise<void>
 
 let activeVaultRoot: string | null = null;
 
+function canonicalizePath(p: string): string {
+  const resolved = path.resolve(p);
+  try {
+    return fsSync.realpathSync(resolved);
+  } catch {
+    const parent = path.dirname(resolved);
+    if (parent === resolved) return resolved;
+    return path.join(canonicalizePath(parent), path.basename(resolved));
+  }
+}
+
 function isInsideRoot(rootPath: string, candidatePath: string): boolean {
-  const root = path.resolve(rootPath);
-  const candidate = path.resolve(candidatePath);
+  const root = canonicalizePath(rootPath);
+  const candidate = canonicalizePath(candidatePath);
   return candidate === root || candidate.startsWith(root + path.sep);
 }
 

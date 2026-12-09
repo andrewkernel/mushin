@@ -38,6 +38,9 @@ import {
 import { computeThermoAnalysis, VDW_GASES, type VanDerWaalsGas } from '../lib/thermoMath';
 import { computeBodeResponse, type BodeFilterKind } from '../lib/bodeMath';
 import { analyzeDnaSequence, DEFAULT_DNA_SEQUENCE } from '../lib/bioMath';
+import { simulatePidStepResponse } from '../lib/pidMath';
+import { ACID_PRESETS, computeTitrationCurve, type AcidPreset } from '../lib/titrationMath';
+import { computeBayesAnalysis } from '../lib/bayesMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -3466,6 +3469,295 @@ export const BioArtifact: React.FC<ArtifactProps> = ({ onExport, initialExpr }) 
         ) : (
           <div className="text-[11.5px] text-[var(--muted)]">Enter at least 3 valid nucleotides (A, T, C, G, U).</div>
         )}
+      </div>
+    </div>
+  );
+};
+
+export const PidArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [kp, setKp] = useState(2.4);
+  const [ki, setKi] = useState(1.2);
+  const [kd, setKd] = useState(0.5);
+
+  const sim = useMemo(() => simulatePidStepResponse({ kp, ki, kd }), [kp, ki, kd]);
+  const W = 480;
+  const H = 180;
+  const pad = 26;
+  const maxY = Math.max(1.4, ...sim.samples.map((s) => s.y));
+  const mapX = (t: number) => pad + (t / 8) * (W - pad * 2);
+  const mapY = (y: number) => H - pad - (Math.max(0, Math.min(y, maxY)) / maxY) * (H - pad * 2);
+  const path = sim.samples
+    .map((s, i) => `${i === 0 ? 'M' : 'L'}${mapX(s.t).toFixed(1)},${mapY(s.y).toFixed(1)}`)
+    .join(' ');
+
+  return (
+    <div className="shell-outer">
+      <div className="shell-inner p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] uppercase tracking-[0.06em] fw-510 text-[var(--fg)]">
+            PID Control Step-Response Tuner
+          </span>
+          {onExport && (
+            <button
+              type="button"
+              onClick={onExport}
+              className="btn-quiet text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[174px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1={pad} y1={mapY(1)} x2={W - pad} y2={mapY(1)} stroke="var(--muted)" strokeDasharray="4 4" strokeWidth="1.1" />
+          <line x1={pad} y1={H - pad} x2={W - pad} y2={H - pad} stroke="var(--border)" strokeWidth="1" />
+          <path d={path} fill="none" stroke="var(--accent)" strokeWidth="2.3" strokeLinecap="round" />
+          <text x={W - pad} y={mapY(1) - 5} textAnchor="end" fontSize="9.5" fill="var(--meta)" className="mono">
+            Setpoint r(t) = 1.0
+          </text>
+          <text x={W - pad} y={H - 7} textAnchor="end" fontSize="9.5" fill="var(--meta)" className="mono">
+            t (0–8 s)
+          </text>
+        </svg>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+          {(
+            [
+              ['Kp (Proportional)', kp, setKp, 0, 8, 0.1],
+              ['Ki (Integral)', ki, setKi, 0, 6, 0.1],
+              ['Kd (Derivative)', kd, setKd, 0, 3, 0.05],
+            ] as const
+          ).map(([label, val, setter, min, max, step]) => (
+            <label key={label} className="space-y-1">
+              <div className="flex justify-between mono text-[var(--muted)]">
+                <span>{label}</span>
+                <span className="text-[var(--fg)]">{val.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={val}
+                onChange={(e) => setter(Number(e.target.value))}
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mono text-[11px]">
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">OVERSHOOT</div>
+            <div className="text-[var(--accent)] fw-510">{sim.overshootPct.toFixed(1)}%</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">RISE TIME</div>
+            <div className="text-[var(--fg)] fw-510">{sim.riseTimeSec !== null ? `${sim.riseTimeSec.toFixed(2)}s` : '—'}</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">SETTLING (2%)</div>
+            <div className="text-[var(--fg)] fw-510">{sim.settlingTimeSec !== null ? `${sim.settlingTimeSec.toFixed(2)}s` : '> 8s'}</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">SS ERROR</div>
+            <div className="text-[var(--fg)] fw-510">{sim.steadyStateError.toFixed(4)}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const TitrationArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [acidId, setAcidId] = useState<AcidPreset['id']>('acetic');
+  const [acidConcM, setAcidConcM] = useState(0.1);
+  const [baseConcM, setBaseConcM] = useState(0.1);
+
+  const curve = useMemo(
+    () => computeTitrationCurve({ acidId, acidConcM, acidVolMl: 25, baseConcM }),
+    [acidId, acidConcM, baseConcM]
+  );
+
+  const W = 480;
+  const H = 184;
+  const pad = 26;
+  const maxV = curve.points[curve.points.length - 1]?.volMl ?? 50;
+  const mapX = (v: number) => pad + (v / Math.max(1, maxV)) * (W - pad * 2);
+  const mapY = (ph: number) => H - pad - (ph / 14) * (H - pad * 2);
+  const path = curve.points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${mapX(p.volMl).toFixed(1)},${mapY(p.pH).toFixed(1)}`)
+    .join(' ');
+
+  return (
+    <div className="shell-outer">
+      <div className="shell-inner p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] uppercase tracking-[0.06em] fw-510 text-[var(--fg)]">
+              Acid–Base Titration &amp; Buffer pH Lab
+            </span>
+            <div className="flex items-center gap-1">
+              {ACID_PRESETS.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => setAcidId(a.id)}
+                  className={`px-2 py-0.5 rounded-[5px] text-[10.5px] mono cursor-pointer ${
+                    acidId === a.id
+                      ? 'bg-[var(--accent)] text-[var(--accent-on)]'
+                      : 'bg-[var(--bg)] border border-[var(--border-soft)] text-[var(--muted)] hover:text-[var(--fg)]'
+                  }`}
+                >
+                  {a.formula}
+                </button>
+              ))}
+            </div>
+          </div>
+          {onExport && (
+            <button
+              type="button"
+              onClick={onExport}
+              className="btn-quiet text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[176px] rounded-[8px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1={pad} y1={mapY(7)} x2={W - pad} y2={mapY(7)} stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
+          <line x1={mapX(curve.equivalenceVolMl)} y1={pad} x2={mapX(curve.equivalenceVolMl)} y2={H - pad} stroke="var(--border-soft)" strokeDasharray="3 3" strokeWidth="1" />
+          <path d={path} fill="none" stroke="var(--accent)" strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx={mapX(curve.equivalenceVolMl)} cy={mapY(curve.equivalencePh)} r="4.5" fill="var(--accent)" stroke="var(--bg)" strokeWidth="1.5" />
+          <text x={W - pad} y={H - 7} textAnchor="end" fontSize="9.5" fill="var(--meta)" className="mono">
+            NaOH Added (0–{maxV.toFixed(0)} mL)
+          </text>
+          <text x={pad + 5} y={pad + 8} fontSize="9.5" fill="var(--meta)" className="mono">
+            pH (0–14)
+          </text>
+        </svg>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+          <label className="space-y-1">
+            <div className="flex justify-between mono text-[var(--muted)]">
+              <span>Acid Molarity (25 mL)</span>
+              <span className="text-[var(--fg)]">{acidConcM.toFixed(2)} M</span>
+            </div>
+            <input type="range" min={0.05} max={0.3} step={0.01} value={acidConcM} onChange={(e) => setAcidConcM(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between mono text-[var(--muted)]">
+              <span>NaOH Titrant Molarity</span>
+              <span className="text-[var(--fg)]">{baseConcM.toFixed(2)} M</span>
+            </div>
+            <input type="range" min={0.05} max={0.3} step={0.01} value={baseConcM} onChange={(e) => setBaseConcM(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 mono text-[11px]">
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">INITIAL pH</div>
+            <div className="text-[var(--fg)] fw-510">{curve.initialPh.toFixed(2)}</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">HALF-EQUIV (pH = pKₐ)</div>
+            <div className="text-[var(--fg)] fw-510">{curve.halfEquivPh.toFixed(2)}</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">EQUIVALENCE ({curve.equivalenceVolMl.toFixed(1)} mL)</div>
+            <div className="text-[var(--accent)] fw-510">pH {curve.equivalencePh.toFixed(2)}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const BayesArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [priorPct, setPriorPct] = useState(2.0);
+  const [sensPct, setSensPct] = useState(95.0);
+  const [specPct, setSpecPct] = useState(92.0);
+
+  const b = useMemo(
+    () =>
+      computeBayesAnalysis({
+        prior: priorPct / 100,
+        sensitivity: sensPct / 100,
+        specificity: specPct / 100,
+      }),
+    [priorPct, sensPct, specPct]
+  );
+
+  return (
+    <div className="shell-outer">
+      <div className="shell-inner p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] uppercase tracking-[0.06em] fw-510 text-[var(--fg)]">
+            Bayesian Updating &amp; Confusion Matrix Lab
+          </span>
+          {onExport && (
+            <button
+              type="button"
+              onClick={onExport}
+              className="btn-quiet text-[11px] text-[var(--muted)] hover:text-[var(--fg)] flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3 h-3" /> Export
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+          {(
+            [
+              ['Prior P(D)', priorPct, setPriorPct, 0.5, 50, 0.5],
+              ['Sensitivity P(+|D)', sensPct, setSensPct, 50, 99.5, 0.5],
+              ['Specificity P(−|¬D)', specPct, setSpecPct, 50, 99.5, 0.5],
+            ] as const
+          ).map(([label, val, setter, min, max, step]) => (
+            <label key={label} className="space-y-1">
+              <div className="flex justify-between mono text-[var(--muted)]">
+                <span>{label}</span>
+                <span className="text-[var(--fg)]">{val.toFixed(1)}%</span>
+              </div>
+              <input
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={val}
+                onChange={(e) => setter(Number(e.target.value))}
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mono text-[11px]">
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">POSTERIOR P(D|+)</div>
+            <div className="text-[var(--accent)] fw-510">{(b.posteriorPositive * 100).toFixed(2)}%</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">NPV P(¬D|−)</div>
+            <div className="text-[var(--fg)] fw-510">{(b.npv * 100).toFixed(2)}%</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">LR+ / LR−</div>
+            <div className="text-[var(--fg)] fw-510">{b.lrPositive.toFixed(1)} / {b.lrNegative.toFixed(3)}</div>
+          </div>
+          <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+            <div className="text-[9.5px] text-[var(--meta)]">F1 SCORE</div>
+            <div className="text-[var(--fg)] fw-510">{b.f1Score.toFixed(3)}</div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-4 gap-1.5 mono text-[10.5px] text-center">
+          <div className="p-1.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">TP: {b.per10k.tp}</div>
+          <div className="p-1.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300">FP: {b.per10k.fp}</div>
+          <div className="p-1.5 rounded bg-red-500/10 border border-red-500/25 text-red-300">FN: {b.per10k.fn}</div>
+          <div className="p-1.5 rounded bg-[var(--bg)] border border-[var(--border-soft)] text-[var(--muted)]">TN: {b.per10k.tn}</div>
+        </div>
       </div>
     </div>
   );

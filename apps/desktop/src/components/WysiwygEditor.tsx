@@ -45,6 +45,7 @@ import {
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { MathBlock } from './MathText';
 import {
+  BayesArtifact,
   BioArtifact,
   BodeArtifact,
   CalculusArtifact,
@@ -59,6 +60,7 @@ import {
   MatrixArtifact,
   OdeArtifact,
   OpticsArtifact,
+  PidArtifact,
   ProbabilityArtifact,
   ProjectileArtifact,
   QuantumArtifact,
@@ -68,6 +70,7 @@ import {
   Surface3DArtifact,
   SvdArtifact,
   ThermoArtifact,
+  TitrationArtifact,
   TruthTableArtifact,
   UnitsArtifact,
   VectorFieldArtifact,
@@ -155,7 +158,7 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
     }
 
     // 1. Embedded Interactive Artifact directive: :::artifact <kind> [optional expr]
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats|ode|thermo|bode|dna)(?:\s+(.+))?$/i);
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield|quantum|optics|algo|solve|units|truth|stats|ode|thermo|bode|dna|pid|titration|bayes)(?:\s+(.+))?$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -186,7 +189,10 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'ode'
             | 'thermo'
             | 'bode'
-            | 'dna',
+            | 'dna'
+            | 'pid'
+            | 'titration'
+            | 'bayes',
           artifactExpr: (artifactMatch[2] ?? '').trim(),
         },
       });
@@ -470,7 +476,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats', 'ode', 'thermo', 'bode', 'dna'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield', 'quantum', 'optics', 'algo', 'solve', 'units', 'truth', 'stats', 'ode', 'thermo', 'bode', 'dna', 'pid', 'titration', 'bayes'].includes(rawKind)
           ? rawKind
           : 'projectile';
         const rawExpr = String(block.attrs?.artifactExpr ?? '').trim();
@@ -814,6 +820,30 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <Sparkles className="w-4 h-4" />,
   },
   {
+    id: 'pid',
+    command: '/pid',
+    title: 'PID Control Step-Response Tuner',
+    description: 'Live Kp, Ki, Kd sliders with overshoot, rise time & settling time',
+    keywords: ['pid', 'control', 'feedback', 'overshoot', 'settling', 'robotics', 'artifact'],
+    icon: <SlidersHorizontal className="w-4 h-4" />,
+  },
+  {
+    id: 'titration',
+    command: '/titration',
+    title: 'Acid–Base Titration & Buffer pH Lab',
+    description: 'Strong/weak acid titration curve, pKa half-equivalence & endpoint',
+    keywords: ['titration', 'ph', 'acid', 'base', 'buffer', 'pka', 'chem', 'artifact'],
+    icon: <TrendingUp className="w-4 h-4" />,
+  },
+  {
+    id: 'bayes',
+    command: '/bayes',
+    title: 'Bayesian Updating & Confusion Matrix Lab',
+    description: 'Posterior P(D|+), NPV, LR+/LR-, F1 score & 10k population counts',
+    keywords: ['bayes', 'posterior', 'prior', 'roc', 'sensitivity', 'specificity', 'ml', 'artifact'],
+    icon: <BarChart3 className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -999,6 +1029,12 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <BodeArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'dna' ? (
         <BioArtifact initialExpr={rawExpr || undefined} onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'pid' ? (
+        <PidArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'titration' ? (
+        <TitrationArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'bayes' ? (
+        <BayesArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -2474,6 +2510,36 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'dna' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'pid': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'pid' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'titration': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'titration' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'bayes': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'bayes' } },
             { type: 'paragraph' },
           ])
           .run();

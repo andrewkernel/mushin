@@ -147,6 +147,24 @@ const ARTIFACT_RULES: ArtifactRule[] = [
     pattern: /\b(?:dna|mrna|codon|transcription|reverse\s+complement|gc\s+content|amino\s+acid)\b/i,
   },
   {
+    id: 'pid',
+    title: 'Insert PID Control Step-Response Tuner',
+    subtitle: 'Interactive Kp/Ki/Kd feedback loop & overshoot analyzer',
+    pattern: /\b(?:pid\s+controller|step\s+response|overshoot|settling\s+time)\b/i,
+  },
+  {
+    id: 'titration',
+    title: 'Insert Acid–Base Titration & Buffer Lab',
+    subtitle: 'Exact pH curve, pKa half-equivalence & buffer region',
+    pattern: /\b(?:titration|equivalence\s+point|henderson[- ]hasselbalch|buffer\s+ph)\b/i,
+  },
+  {
+    id: 'bayes',
+    title: 'Insert Bayesian Updating & Confusion Matrix Lab',
+    subtitle: 'Prior/sensitivity/specificity posterior & F1 analyzer',
+    pattern: /\b(?:confusion\s+matrix|false\s+positive|sensitivity\s+and\s+specificity|bayesian\s+updating)\b/i,
+  },
+  {
     id: 'plot',
     title: 'Insert Function Plotter',
     subtitle: 'Interactive 2D f(x) curve plotter',

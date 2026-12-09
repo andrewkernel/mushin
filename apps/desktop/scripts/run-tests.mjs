@@ -73,6 +73,14 @@ const formulaIndex = await loadTsModule('src/lib/formulaIndex.ts');
 const thermoMath = await loadTsModule('src/lib/thermoMath.ts');
 const bodeMath = await loadTsModule('src/lib/bodeMath.ts');
 const bioMath = await loadTsModule('src/lib/bioMath.ts');
+const fsrs = await loadTsModule('src/lib/fsrs.ts');
+const stemSolvers = await loadTsModule('src/lib/stemSolvers.ts');
+const probDistMath = await loadTsModule('src/lib/probDistMath.ts');
+const algebraChecker = await loadTsModule('src/lib/algebraChecker.ts');
+const noteTransclusion = await loadTsModule('src/lib/noteTransclusion.ts');
+const pidMath = await loadTsModule('src/lib/pidMath.ts');
+const titrationMath = await loadTsModule('src/lib/titrationMath.ts');
+const bayesMath = await loadTsModule('src/lib/bayesMath.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -1018,4 +1026,86 @@ test('bioMath & quickCalc: translates DNA -> mRNA -> protein, reverse complement
   const qc = quickCalc.evaluateQuickQuery('dna ATGGCCATTGTATAG');
   assert.ok(qc);
   assert.equal(qc.value, 'Met-Ala-Ile-Val-STOP');
+});
+
+test('SPEC-101 & SPEC-108 (fsrs): schedules FSRS v5 reviews, retrievability decay & 14-day workload forecast', () => {
+  const t0 = 1_700_000_000_000;
+  const card = fsrs.createNewFsrsCard(t0);
+  const r1 = fsrs.scheduleFsrsReview(card, 3, t0, 0.9);
+  assert.equal(r1.next.reps, 1);
+  assert.ok(r1.intervalDays >= 1);
+  assert.ok(r1.next.stability > 0);
+
+  const r2 = fsrs.scheduleFsrsReview(r1.next, 4, t0 + r1.intervalDays * 86_400_000, 0.9);
+  assert.ok(r2.intervalDays > r1.intervalDays);
+
+  const forecast = fsrs.forecastReviewWorkload([r1.next, r2.next], 14, t0);
+  assert.equal(forecast.length, 14);
+});
+
+test('SPEC-029, 033, 034, 036 (stemSolvers): balances Fe+O2->Fe2O3, Master Theorem, CRT/modInv & error propagation', () => {
+  const chem = stemSolvers.balanceChemicalEquation('Fe + O2 -> Fe2O3');
+  assert.ok(chem);
+  assert.deepEqual(chem.coefficients, [4, 3, 2]);
+  assert.equal(chem.balanced, '4Fe + 3O2 -> 2Fe2O3');
+
+  const mt = stemSolvers.solveMasterTheorem(2, 2, 1);
+  assert.ok(mt);
+  assert.equal(mt.masterCase, 2);
+  assert.equal(mt.complexity, 'Θ(n log n)');
+
+  assert.equal(stemSolvers.modInverse(3, 11), 4);
+  assert.equal(stemSolvers.eulerTotient(36), 12);
+  assert.equal(stemSolvers.isPrimeNumber(997), true);
+  const crt = stemSolvers.solveChineseRemainder([{ rem: 2, mod: 3 }, { rem: 3, mod: 5 }]);
+  assert.deepEqual(crt, { x: 8, modulus: 15 });
+
+  const err = stemSolvers.propagateSingleVarError('x^2', 3, 0.1);
+  assert.ok(err);
+  assert.ok(Math.abs(err.value - 9) < 1e-6);
+  assert.ok(Math.abs(err.uncertainty - 0.6) < 1e-3);
+});
+
+test('SPEC-039 & SPEC-040 (probDistMath & algebraChecker): computes Normal/Binomial/Poisson & pinpoints algebra errors', () => {
+  assert.ok(Math.abs(probDistMath.normalCdf(1.96) - 0.975002) < 1e-4);
+  assert.ok(Math.abs(probDistMath.normalInvCdf(0.975) - 1.96) < 1e-3);
+  assert.ok(Math.abs(probDistMath.binomialPmf(2, 4, 0.5) - 0.375) < 1e-6);
+  assert.ok(Math.abs(probDistMath.poissonPmf(0, 1) - Math.exp(-1)) < 1e-6);
+
+  const ok = algebraChecker.verifyAlgebraicDerivation('(x+1)^2 = x^2 + 2*x + 1');
+  assert.ok(ok?.allValid);
+  const bad = algebraChecker.verifyAlgebraicDerivation('(x+1)^2 = x^2 + 3*x + 1');
+  assert.equal(bad?.allValid, false);
+});
+
+test('SPEC-001 & SPEC-002 (noteTransclusion): resolves ![[Note#Heading]] with cycle guard & numbers \\label/\\eqref', () => {
+  const vault = [
+    { id: '1', title: 'Defs', folder: 'Math', updatedAt: 'Now', tags: [], content: '# Energy\n$E = mc^2$\n# Next\nOther' },
+    { id: '2', title: 'LoopA', folder: 'Math', updatedAt: 'Now', tags: [], content: '![[LoopA]]' },
+  ];
+  const embedded = noteTransclusion.resolveTransclusions('Intro\n![[Defs#Energy]]', vault);
+  assert.ok(embedded.includes('$E = mc^2$'));
+  assert.ok(!embedded.includes('Other'));
+
+  const cyc = noteTransclusion.resolveTransclusions('![[LoopA]]', vault);
+  assert.ok(cyc.includes('Circular Transclusion Blocked'));
+
+  const eq = noteTransclusion.resolveEquationNumbers('$$F = ma \\label{eq:newton}$$\nBy \\eqref{eq:newton}.');
+  assert.equal(eq.labels['eq:newton'], 1);
+  assert.ok(eq.resolvedMarkdown.includes('\\tag{1}'));
+  assert.ok(eq.resolvedMarkdown.includes('By (1).'));
+});
+
+test('SPEC-049, 053, 057 (pidMath, titrationMath, bayesMath): simulates PID, exact pH titration & Bayes posterior', () => {
+  const pid = pidMath.simulatePidStepResponse({ kp: 2.5, ki: 1.0, kd: 0.6 });
+  assert.ok(pid.samples.length > 100);
+  assert.ok(pid.steadyStateError < 0.05);
+
+  const titr = titrationMath.computeTitrationCurve({ acidId: 'acetic', acidConcM: 0.1, acidVolMl: 25, baseConcM: 0.1 });
+  assert.equal(titr.equivalenceVolMl, 25);
+  assert.ok(Math.abs(titr.halfEquivPh - 4.76) < 0.05);
+  assert.ok(titr.equivalencePh > 8.0);
+
+  const bayes = bayesMath.computeBayesAnalysis({ prior: 0.01, sensitivity: 0.99, specificity: 0.99 });
+  assert.ok(Math.abs(bayes.posteriorPositive - 0.5) < 0.01);
 });

@@ -1,5 +1,6 @@
 import type { NoteItem } from '../data/sampleVault';
 import type { ThemeDefinition } from './themes';
+import { resolveEquationNumbers } from './noteTransclusion';
 
 interface ExtractedHeading {
   level: number;
@@ -377,7 +378,8 @@ function renderInlineMarkdown(text: string): string {
     .join('');
 }
 
-function renderMarkdownDocument(content: string): { html: string; headings: ExtractedHeading[]; wikilinks: string[] } {
+function renderMarkdownDocument(rawContent: string): { html: string; headings: ExtractedHeading[]; wikilinks: string[] } {
+  const content = resolveEquationNumbers(rawContent).resolvedMarkdown;
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const headings: ExtractedHeading[] = [];
   const usedIds = new Map<string, number>();
