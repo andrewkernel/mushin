@@ -211,7 +211,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   openTabIds: initialTabs,
   pinnedNoteIds: Array.isArray(persisted.pinnedNoteIds) ? persisted.pinnedNoteIds : [initialNotes[0].id],
   mode: 'editor',
-  themeId: persisted.themeId && THEMES.some((t) => t.id === persisted.themeId) ? persisted.themeId : 'linear',
+  themeId: persisted.themeId && THEMES.some((t) => t.id === persisted.themeId) ? persisted.themeId : 'apple-dark',
   useSerifHeadings: persisted.useSerifHeadings ?? true,
   accentOverride: persisted.accentOverride ?? null,
   editorFontSize: persisted.editorFontSize ?? 15,

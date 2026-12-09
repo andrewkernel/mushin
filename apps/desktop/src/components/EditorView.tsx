@@ -579,16 +579,16 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-[var(--bg)]">
-      {/* Clean Contextual Action Bar */}
-      <div className="h-11 px-6 border-b border-[var(--border-soft)] flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Clean Apple macOS Contextual Action Bar */}
+      <div className="h-11 px-5 border-b border-[var(--border-soft)] flex items-center justify-between gap-2 shrink-0 bg-[var(--bg)]/85 backdrop-blur-md">
+        <div className="flex items-center gap-0.5 min-w-0 overflow-x-auto">
           {note.audioTimestamp && (
             <button
               onClick={() => {
                 setMode('audio');
                 showToast(`Jumped to ${note.audioTimestamp}`);
               }}
-              className="btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[12px] mono text-[var(--fg-2)] hover:text-[var(--fg)] shrink-0"
+              className="apple-toolbar-btn mono shrink-0"
             >
               <Play className="w-3 h-3 fill-current text-[var(--accent)]" />
               <span>{note.audioTimestamp}</span>
@@ -623,11 +623,8 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
               window.speechSynthesis.speak(utter);
             }}
             title="Listen to this note or Study Podcast offline"
-            className={`btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
-              speaking
-                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
-            }`}
+            data-active={speaking}
+            className="apple-toolbar-btn shrink-0"
           >
             {speaking ? (
               <Square className="w-3 h-3 fill-current text-[var(--accent)]" />
@@ -639,11 +636,8 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
           <button
             onClick={() => setSymbolsOpen((v) => !v)}
             title="Toggle Quick LaTeX Symbol Bar"
-            className={`btn-quiet flex items-center gap-1 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
-              symbolsOpen
-                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
-            }`}
+            data-active={symbolsOpen}
+            className="apple-toolbar-btn shrink-0"
           >
             <span className="mono">Σ</span>
             <span>Symbols</span>
@@ -651,11 +645,8 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
           <button
             onClick={() => setCleanOpen((v) => !v)}
             title="Smart Note Transforms & Cleanup"
-            className={`btn-quiet flex items-center gap-1 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
-              cleanOpen
-                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
-            }`}
+            data-active={cleanOpen}
+            className="apple-toolbar-btn shrink-0"
           >
             <Wand2 className="w-3.5 h-3.5" />
             <span>Clean</span>
@@ -663,38 +654,33 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
           <button
             onClick={() => setFindOpen((v) => !v)}
             title="Find & Replace in Note (⌘F)"
-            className={`btn-quiet flex items-center gap-1 px-2 py-1 rounded-[6px] border text-[12px] shrink-0 ${
-              findOpen
-                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
-            }`}
+            data-active={findOpen}
+            className="apple-toolbar-btn shrink-0"
           >
             <Search className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={togglePinActive}
             title={isPinned ? 'Unpin Note' : 'Pin Note'}
-            className={`btn-quiet flex items-center gap-1 px-2 py-1 rounded-[6px] border text-[12px] shrink-0 ${
-              isPinned
-                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--accent)] fw-510'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
-            }`}
+            data-active={isPinned}
+            className="apple-toolbar-btn shrink-0"
           >
             <Pin className="w-3.5 h-3.5" />
           </button>
+          <div className="w-px h-3.5 bg-[var(--border)] mx-1 shrink-0" />
           <button
             onClick={() => setMode('graph')}
-            className="btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[12px] text-[var(--muted)] hover:text-[var(--fg)] shrink-0"
+            className="apple-toolbar-btn shrink-0"
           >
             <Network className="w-3.5 h-3.5" />
             <span>Graph</span>
           </button>
           <button
             onClick={() => setRightTab('codex')}
-            className="btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[12px] text-[var(--muted)] hover:text-[var(--fg)] shrink-0"
+            className="apple-toolbar-btn shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>Ask Codex</span>
+            <span>Ask AI</span>
           </button>
           <button
             onClick={() => {
@@ -706,11 +692,8 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
               }
             }}
             title="Pin a reference note side-by-side"
-            className={`btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
-              splitNoteId
-                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
-            }`}
+            data-active={Boolean(splitNoteId)}
+            className="apple-toolbar-btn shrink-0"
           >
             <Columns2 className="w-3.5 h-3.5" />
             <span>Split</span>
@@ -731,14 +714,11 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
               showToast(`Opened ${res.name} side-by-side`);
             }}
             title="Open a local PDF or Image side-by-side"
-            className={`btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
-              attachment
-                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
-            }`}
+            data-active={Boolean(attachment)}
+            className="apple-toolbar-btn shrink-0"
           >
             <Paperclip className="w-3.5 h-3.5" />
-            <span>PDF / Media</span>
+            <span>Media</span>
           </button>
           <button
             onClick={() => {
@@ -746,11 +726,8 @@ export const EditorView: React.FC<EditorViewProps> = ({ onExportHtml }) => {
               setHistoryOpen((o) => !o);
             }}
             title="Local Version History"
-            className={`btn-quiet flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] shrink-0 ${
-              historyOpen
-                ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--fg)]'
-            }`}
+            data-active={historyOpen}
+            className="apple-toolbar-btn shrink-0"
           >
             <History className="w-3.5 h-3.5" />
             <span>History</span>

@@ -120,7 +120,7 @@ export const GraphView: React.FC = () => {
     return 'obsidian';
   });
   const [pulseEnabled, setPulseEnabled] = useState(true);
-  const [radarEnabled, setRadarEnabled] = useState(true);
+  const [radarEnabled, setRadarEnabled] = useState(false);
   const [activeCluster, setActiveCluster] = useState<string>('all');
   const [enabledEdgeTypes, setEnabledEdgeTypes] = useState<Record<VaultEdgeType, boolean>>({
     Prerequisite: true,
@@ -591,7 +591,6 @@ export const GraphView: React.FC = () => {
           arr.push(p);
           clusterBuckets.set(n.cluster, arr);
         }
-        let sectorIdx = 1;
         for (const [clusterName, pts] of clusterBuckets.entries()) {
           if (pts.length === 0) continue;
           const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
@@ -616,18 +615,17 @@ export const GraphView: React.FC = () => {
           ctx.fill();
 
           if (pts.length >= 2 && cam.scale >= 0.65) {
-            ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-            ctx.fillStyle = hexToRgba(cColor, isDark ? 0.5 : 0.6);
+            ctx.font = '500 10.5px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif';
+            ctx.fillStyle = hexToRgba(cColor, isDark ? 0.56 : 0.62);
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
             ctx.fillText(
-              `SECTOR 0${sectorIdx} // ${clusterName.toUpperCase()}`,
+              clusterName,
               cx,
               cy - Math.min(110, nebRadius * 0.56)
             );
           }
           ctx.restore();
-          sectorIdx++;
         }
       }
 
@@ -1041,7 +1039,7 @@ export const GraphView: React.FC = () => {
       {/* Top Controls Bar: Dynamic Cluster Filters + Quick Node Search */}
       <div className="absolute top-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         {/* Dynamic Cluster Strip */}
-        <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-[7px] border border-[var(--border)] bg-[var(--rail)] text-[11.5px] max-w-[68%] overflow-x-auto">
+        <div className="apple-glass pointer-events-auto flex items-center gap-1 p-1 rounded-[10px] text-[11.5px] max-w-[68%] overflow-x-auto">
           <button
             onClick={() => setActiveCluster('all')}
             className={`btn-quiet px-2.5 py-1 rounded-[5px] fw-510 shrink-0 ${
@@ -1077,7 +1075,7 @@ export const GraphView: React.FC = () => {
         </div>
 
         {/* Quick Graph Filter Search */}
-        <div className="pointer-events-auto flex items-center gap-1.5 h-8 px-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--rail)] w-[210px]">
+        <div className="apple-glass pointer-events-auto flex items-center gap-1.5 h-8 px-2.5 rounded-[10px] w-[212px]">
           <Search className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
           <input
             value={searchQuery}
@@ -1099,7 +1097,7 @@ export const GraphView: React.FC = () => {
       </div>
 
       {/* Typed Edge Filter Strip */}
-      <div className="absolute top-[52px] left-3 z-10 flex items-center gap-1 p-1 rounded-[7px] border border-[var(--border-soft)] bg-[var(--rail)]/90 backdrop-blur-sm text-[11px]">
+      <div className="apple-glass absolute top-[52px] left-3 z-10 flex items-center gap-1 p-1 rounded-[10px] text-[11px]">
         <span className="text-[10px] uppercase tracking-[0.06em] text-[var(--meta)] px-1.5 fw-510">
           Edges
         </span>
@@ -1160,37 +1158,34 @@ export const GraphView: React.FC = () => {
         </div>
       )}
 
-      {/* Top-Right Vault Aura & Grind Rank Telemetry HUD */}
-      <div
-        className="absolute top-[52px] right-3 z-10 w-[210px] rounded-[8px] border bg-[var(--rail)]/88 backdrop-blur-md px-3 py-2 space-y-1.5 shadow-lg pointer-events-auto"
-        style={{ borderColor: hexToRgba(aura.primary, 0.35) }}
-      >
+      {/* Top-Right Quiet Apple Glass Vault Depth Summary */}
+      <div className="apple-glass absolute top-[52px] right-3 z-10 w-[212px] rounded-[11px] px-3 py-2.5 space-y-1.5 pointer-events-auto">
         <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.09em] mono fw-510" style={{ color: aura.primary }}>
-            <Flame className="w-3 h-3" />
-            {vaultTelemetry.rank}
+          <span className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--fg)]">
+            <Flame className="w-3.5 h-3.5" style={{ color: aura.primary }} />
+            <span className="capitalize">{vaultTelemetry.rank.toLowerCase()}</span>
           </span>
-          <span className="mono text-[11px] fw-510 text-[var(--fg)]">
-            {vaultTelemetry.auraScore.toLocaleString()} AURA
+          <span className="mono text-[11px] text-[var(--muted)]">
+            {vaultTelemetry.auraScore.toLocaleString()} pts
           </span>
         </div>
-        <div className="h-1 w-full rounded-full bg-[var(--border-soft)] overflow-hidden">
+        <div className="h-[3px] w-full rounded-full bg-[var(--border)] overflow-hidden">
           <div
             className="h-full rounded-full transition-all duration-300"
             style={{
               width: `${vaultTelemetry.progressPct}%`,
-              background: `linear-gradient(90deg, ${aura.primary}, ${aura.secondary})`,
+              backgroundColor: aura.primary,
             }}
           />
         </div>
-        <div className="flex items-center justify-between mono text-[9.5px] text-[var(--meta)]">
-          <span>{vaultTelemetry.totalEquations} eqs · {vaultTelemetry.totalWords}w</span>
-          <span>{vaultTelemetry.synapseDensity} syn/note</span>
+        <div className="flex items-center justify-between text-[10.5px] text-[var(--meta)] mono">
+          <span>{vaultTelemetry.totalEquations} eqs · {vaultTelemetry.totalWords.toLocaleString()}w</span>
+          <span>{vaultTelemetry.synapseDensity}× links</span>
         </div>
       </div>
 
-      {/* Bottom-Left Layout Switcher + Aura Mode Selector + Telemetry */}
-      <div className="absolute bottom-3.5 left-3.5 z-10 flex flex-wrap items-center gap-1 p-1 rounded-[8px] border border-[var(--border)] bg-[var(--rail)]/92 backdrop-blur-md text-[11.5px] shadow-lg">
+      {/* Bottom-Left Frosted Apple Glass Layout & Aura Bar */}
+      <div className="apple-glass absolute bottom-3.5 left-3.5 z-10 flex flex-wrap items-center gap-0.5 p-1 rounded-[11px] text-[11.5px]">
         <button
           onClick={() => setLayout('force')}
           className={`btn-quiet px-2.5 py-1 rounded-[5px] fw-510 flex items-center gap-1.5 ${
@@ -1285,10 +1280,7 @@ export const GraphView: React.FC = () => {
         {activeInspectNode && (() => {
           const nAura = nodeAuraMap.get(activeInspectNode.id) ?? { power: 25, words: 0, equations: 0 };
           return (
-          <div
-            className="pointer-events-auto w-[264px] rounded-[9px] border bg-[var(--rail)]/92 backdrop-blur-md p-2.5 space-y-2 shadow-xl"
-            style={{ borderColor: hexToRgba(aura.primary, 0.35) }}
-          >
+          <div className="apple-glass pointer-events-auto w-[264px] rounded-[12px] p-3 space-y-2">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
