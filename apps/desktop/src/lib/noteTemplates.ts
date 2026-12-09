@@ -76,12 +76,10 @@ State the physical quantity measured and theoretical prediction.
 
 ## Experimental Data
 
-\`\`\`markdown
 | Trial | Input (x) | Measured (y) | Uncertainty (±) |
 | --- | --- | --- | --- |
 | 1 | 0.0 | 0.00 | 0.05 |
 | 2 | 1.0 | 2.04 | 0.05 |
-\`\`\`
 
 ## Data Analysis & Verification
 

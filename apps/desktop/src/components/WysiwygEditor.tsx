@@ -233,6 +233,34 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
+    // 3b. Markdown pipe table (| Col 1 | Col 2 |\n| --- | --- |\n| ... |)
+    if (
+      trimmed.startsWith('|') &&
+      i + 1 < lines.length &&
+      /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])
+    ) {
+      const tableRows: string[][] = [];
+      const parseRow = (line: string) =>
+        line
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim());
+      tableRows.push(parseRow(lines[i]));
+      i += 2; // skip header + separator line
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        tableRows.push(parseRow(lines[i]));
+        i++;
+      }
+      const colCount = Math.max(1, ...tableRows.map((r) => r.length));
+      const normalized = tableRows.map((r) =>
+        Array.from({ length: colCount }, (_, idx) => r[idx] ?? '')
+      );
+      content.push({ type: 'markdownTable', attrs: { rows: normalized } });
+      continue;
+    }
+
     // 4. Horizontal rule
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       content.push({ type: 'horizontalRule' });
@@ -406,6 +434,21 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
         const alt = String(block.attrs?.alt || 'Image');
         const src = String(block.attrs?.src || '');
         if (src) out.push(`![${alt}](${src})`);
+        break;
+      }
+      case 'markdownTable': {
+        const rows = Array.isArray(block.attrs?.rows)
+          ? (block.attrs.rows as string[][])
+          : [['Column 1', 'Column 2'], ['', '']];
+        if (rows.length > 0) {
+          const colCount = Math.max(1, ...rows.map((r) => r.length));
+          const header = Array.from({ length: colCount }, (_, idx) => (rows[0]?.[idx] ?? '').replace(/\|/g, '\\|'));
+          const sep = Array.from({ length: colCount }, () => '---');
+          const body = rows.slice(1).map((r) =>
+            `| ${Array.from({ length: colCount }, (_, idx) => (r[idx] ?? '').replace(/\|/g, '\\|')).join(' | ')} |`
+          );
+          out.push([`| ${header.join(' | ')} |`, `| ${sep.join(' | ')} |`, ...body].join('\n'));
+        }
         break;
       }
       case 'codeBlock': {
@@ -986,7 +1029,154 @@ function createCustomExtensions(callbacksRef: React.MutableRefObject<EditorCallb
     },
   });
 
-  return [InlineMath, BlockMath, ArtifactBlock, InlineImage];
+  const MarkdownTableNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, deleteNode }) => {
+    const rows: string[][] = Array.isArray(node.attrs.rows) && node.attrs.rows.length > 0
+      ? (node.attrs.rows as string[][])
+      : [['Variable', 'Meaning', 'Units'], ['v₀', 'Initial velocity', 'm/s']];
+
+    const colCount = Math.max(1, ...rows.map((r) => r.length));
+
+    const updateCell = (rIdx: number, cIdx: number, val: string) => {
+      const next = rows.map((row, ri) =>
+        ri === rIdx
+          ? Array.from({ length: colCount }, (_, ci) => (ci === cIdx ? val : (row[ci] ?? '')))
+          : [...row]
+      );
+      updateAttributes({ rows: next });
+    };
+
+    const addRow = () => {
+      updateAttributes({ rows: [...rows, Array.from({ length: colCount }, () => '')] });
+    };
+
+    const addCol = () => {
+      const next = rows.map((row, ri) => [...row, ri === 0 ? `Col ${colCount + 1}` : '']);
+      updateAttributes({ rows: next });
+    };
+
+    const removeRow = (rIdx: number) => {
+      if (rows.length <= 2) return;
+      updateAttributes({ rows: rows.filter((_, ri) => ri !== rIdx) });
+    };
+
+    return (
+      <NodeViewWrapper className="my-4 relative group" contentEditable={false}>
+        <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-[13px]">
+              <thead>
+                <tr className="bg-[var(--rail)] border-b border-[var(--border)]">
+                  {Array.from({ length: colCount }, (_, cIdx) => (
+                    <th key={cIdx} className="p-0 border-r last:border-r-0 border-[var(--border-soft)] text-left">
+                      <input
+                        type="text"
+                        value={rows[0]?.[cIdx] ?? ''}
+                        onChange={(e) => updateCell(0, cIdx, e.target.value)}
+                        placeholder={`Header ${cIdx + 1}`}
+                        className="w-full px-3 py-2 bg-transparent text-[12px] fw-510 text-[var(--fg)] placeholder:text-[var(--meta)] outline-none focus:bg-[var(--surface-elevated)]"
+                      />
+                    </th>
+                  ))}
+                  <th className="w-7 p-0 bg-[var(--rail)]" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-soft)]">
+                {rows.slice(1).map((row, bodyIdx) => {
+                  const rIdx = bodyIdx + 1;
+                  return (
+                    <tr key={rIdx} className="group/row hover:bg-[var(--surface-elevated)]/40 transition-colors">
+                      {Array.from({ length: colCount }, (_, cIdx) => (
+                        <td key={cIdx} className="p-0 border-r last:border-r-0 border-[var(--border-soft)]">
+                          <input
+                            type="text"
+                            value={row[cIdx] ?? ''}
+                            onChange={(e) => updateCell(rIdx, cIdx, e.target.value)}
+                            placeholder="—"
+                            className="w-full px-3 py-1.5 bg-transparent text-[12.5px] text-[var(--fg-2)] placeholder:text-[var(--meta)] outline-none focus:bg-[var(--surface-elevated)] focus:text-[var(--fg)]"
+                          />
+                        </td>
+                      ))}
+                      <td className="w-7 p-0 text-center">
+                        {rows.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => removeRow(rIdx)}
+                            title="Remove row"
+                            className="opacity-0 group-hover/row:opacity-100 p-1 text-[var(--meta)] hover:text-[var(--fg)] cursor-pointer transition-opacity"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-2.5 py-1.5 border-t border-[var(--border-soft)] bg-[var(--rail)]/60 flex items-center justify-between text-[11px]">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={addRow}
+                className="apple-toolbar-btn !h-6 !px-2 !text-[11px]"
+              >
+                + Row
+              </button>
+              <button
+                type="button"
+                onClick={addCol}
+                className="apple-toolbar-btn !h-6 !px-2 !text-[11px]"
+              >
+                + Column
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => deleteNode()}
+              className="opacity-0 group-hover:opacity-100 apple-toolbar-btn !h-6 !px-2 !text-[11px] hover:!text-rose-400 transition-opacity"
+            >
+              Delete Table
+            </button>
+          </div>
+        </div>
+      </NodeViewWrapper>
+    );
+  };
+
+  const MarkdownTable = Node.create({
+    name: 'markdownTable',
+    group: 'block',
+    atom: true,
+    selectable: true,
+    addAttributes() {
+      return {
+        rows: {
+          default: [
+            ['Variable', 'Meaning', 'Units'],
+            ['v₀', 'Initial velocity', 'm/s'],
+            ['θ', 'Launch angle', 'rad'],
+          ],
+        },
+      };
+    },
+    parseHTML() {
+      return [{ tag: 'div[data-type="markdown-table"]' }];
+    },
+    renderHTML({ HTMLAttributes }) {
+      return ['div', mergeAttributes({ 'data-type': 'markdown-table' }, HTMLAttributes)];
+    },
+    addNodeView() {
+      return ReactNodeViewRenderer(MarkdownTableNodeView, {
+        stopEvent: ({ event }) => {
+          const target = event.target as HTMLElement | null;
+          return Boolean(target && target.closest('input, button, select, textarea'));
+        },
+      });
+    },
+  });
+
+  return [InlineMath, BlockMath, ArtifactBlock, InlineImage, MarkdownTable];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1859,14 +2049,14 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             {
-              type: 'codeBlock',
-              attrs: { language: 'markdown' },
-              content: [
-                {
-                  type: 'text',
-                  text: '| Variable | Meaning | Units |\n| --- | --- | --- |\n| v_0 | Initial velocity | m/s |\n| theta | Launch angle | rad |',
-                },
-              ],
+              type: 'markdownTable',
+              attrs: {
+                rows: [
+                  ['Variable', 'Meaning', 'Units'],
+                  ['v₀', 'Initial velocity', 'm/s'],
+                  ['θ', 'Launch angle', 'rad'],
+                ],
+              },
             },
             { type: 'paragraph' },
           ])
