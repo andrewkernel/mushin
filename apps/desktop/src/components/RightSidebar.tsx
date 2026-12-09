@@ -24,6 +24,7 @@ import {
   type UnitCategory,
 } from '../lib/unitConverter';
 import { formatBibtex, formatInlineCitation } from '../lib/citations';
+import { findRelatedNotes, retrieveVaultRagChunks } from '../lib/semanticSearch';
 import { useStudioStore } from '../lib/studioStore';
 import {
   getCodexBridge,
@@ -630,13 +631,22 @@ export const RightSidebar: React.FC = () => {
     activeMsgIdRef.current = assistantMsgId;
 
     const bridge = getCodexBridge();
+    const ragChunks = activeNote
+      ? retrieveVaultRagChunks(q, notes, activeNote.id, 2)
+      : [];
+    const groundedContent =
+      activeNote && ragChunks.length > 0
+        ? `${activeNote.content}\n\n---\nCross-Note Vault Context (cite as [1], [2] if helpful):\n${ragChunks
+            .map((c, idx) => `[${idx + 1}] From "${c.noteTitle}" (${c.folder}): ${c.snippet}`)
+            .join('\n')}`
+        : activeNote?.content || '';
 
     // Non-Codex provider route (Local Ollama or OpenAI-compatible API Key)
     if (aiProvider !== 'codex' && bridge?.codexAsk && activeNote) {
       const res = await bridge.codexAsk({
         prompt: q,
         noteTitle: activeNote.title,
-        noteContent: activeNote.content,
+        noteContent: groundedContent,
         model: codexModel,
         effort: codexEffort,
         provider: aiProvider,
@@ -676,7 +686,7 @@ export const RightSidebar: React.FC = () => {
         requestId,
         prompt: q,
         noteTitle: activeNote.title,
-        noteContent: activeNote.content,
+        noteContent: groundedContent,
         model: codexModel,
         effort: codexEffort,
         vaultNotes: notes.map((n) => ({ id: n.id, title: n.title, folder: n.folder })),
@@ -1396,6 +1406,37 @@ export const RightSidebar: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {/* Semantic & Symbolic Related Notes (Offline TF-IDF Cosine RAG) */}
+            {activeNote &&
+              (() => {
+                const related = findRelatedNotes(activeNote, notes, 3);
+                if (related.length === 0) return null;
+                return (
+                  <div className="space-y-1.5">
+                    <div className="text-[10.5px] uppercase tracking-[0.06em] text-[var(--meta)] fw-510">
+                      Semantically Related Notes
+                    </div>
+                    {related.map((rel) => (
+                      <button
+                        key={rel.noteId}
+                        onClick={() => setActiveNote(rel.noteId)}
+                        className="btn-quiet w-full text-left px-2.5 py-2 rounded-[6px] border border-[var(--border-soft)] bg-[var(--surface)] hover:border-[var(--accent)] space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[12px]">
+                          <span className="text-[var(--fg)] fw-510 truncate">{rel.title}</span>
+                          <span className="mono text-[10px] text-[var(--accent)] shrink-0">
+                            {Math.round(rel.score * 100)}%
+                          </span>
+                        </div>
+                        <div className="mono text-[10px] text-[var(--meta)] truncate">
+                          Shared: {rel.sharedTerms.join(', ')}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
 
             {/* Quick-Insert STEM Physical Constants */}
             <div className="space-y-1.5">

@@ -9,6 +9,13 @@ import { analyzeRcCircuit } from '../lib/circuitMath';
 import { analyzeStoichiometry } from '../lib/chemMath';
 import { computeLinearRegression, DEFAULT_LAB_DATA } from '../lib/regressionMath';
 import { analyzeComplexPair, formatComplex } from '../lib/complexMath';
+import {
+  buildProjectedSurfaceQuads,
+  evalVectorField,
+  integratePhaseTrajectory,
+  type SurfacePresetId,
+  type VectorFieldPresetId,
+} from '../lib/surface3dMath';
 
 interface ArtifactProps {
   onExport?: () => void;
@@ -1846,6 +1853,214 @@ export const ComplexArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
           <line x1="110" y1="92" x2={pProd.x} y2={pProd.y} stroke="var(--accent)" strokeWidth="2" />
           <circle cx={pProd.x} cy={pProd.y} r="4" fill="var(--accent)" />
         </svg>
+      </div>
+    </div>
+  );
+};
+
+
+const SURFACE_LABELS: Record<SurfacePresetId, { name: string; eq: string }> = {
+  ripple: { name: 'Sinc Ripple', eq: 'z = sin(2.2r) / (0.9r + 0.5)' },
+  saddle: { name: 'Saddle', eq: 'z = (x² − y²) / 6' },
+  gaussian: { name: '2D Gaussian', eq: 'z = 1.6 · exp(−(x² + y²) / 3.5)' },
+  wave: { name: 'Standing Wave', eq: 'z = 0.85 · sin(1.1x) cos(1.1y)' },
+};
+
+export const Surface3DArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [preset, setPreset] = useState<SurfacePresetId>('ripple');
+  const [yaw, setYaw] = useState(38);
+  const [pitch, setPitch] = useState(54);
+
+  const quads = useMemo(
+    () => buildProjectedSurfaceQuads(preset, yaw, pitch, 16, 520, 232),
+    [preset, yaw, pitch]
+  );
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">3D Multivariable Surface Plotter</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive 3D
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {(['ripple', 'saddle', 'gaussian', 'wave'] as SurfacePresetId[]).map((p) => (
+            <button
+              key={p}
+              onClick={() => setPreset(p)}
+              className={`btn-quiet px-2 py-0.5 rounded text-[10.5px] border ${
+                preset === p
+                  ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                  : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]'
+              }`}
+            >
+              {SURFACE_LABELS[p].name}
+            </button>
+          ))}
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-3 space-y-3">
+        <svg viewBox="0 0 520 232" className="w-full h-[232px] rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          {quads.map((q, idx) => {
+            const alpha = (0.14 + q.normZ * 0.56).toFixed(2);
+            return (
+              <polygon
+                key={idx}
+                points={q.points}
+                fill="var(--accent)"
+                fillOpacity={alpha}
+                stroke="var(--border)"
+                strokeWidth="0.65"
+              />
+            );
+          })}
+        </svg>
+
+        <div className="grid grid-cols-2 gap-3 text-[11.5px]">
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Azimuth Rotation (Yaw)</span>
+              <span className="mono text-[var(--fg)]">{yaw}°</span>
+            </div>
+            <input type="range" min={-180} max={180} step={2} value={yaw} onChange={(e) => setYaw(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Elevation Tilt (Pitch)</span>
+              <span className="mono text-[var(--fg)]">{pitch}°</span>
+            </div>
+            <input type="range" min={15} max={85} step={1} value={pitch} onChange={(e) => setPitch(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+        </div>
+
+        <div className="mono text-[11px] text-[var(--muted)] pt-2 border-t border-[var(--border-soft)]">
+          {SURFACE_LABELS[preset].eq}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const VF_LABELS: Record<VectorFieldPresetId, { name: string; eq: string }> = {
+  harmonic: { name: 'Harmonic', eq: 'ẋ = y,  ẏ = −x' },
+  damped: { name: 'Damped', eq: 'ẋ = y,  ẏ = −x − 0.35y' },
+  saddle: { name: 'Saddle', eq: 'ẋ = x,  ẏ = −y' },
+  vanderpol: { name: 'Van der Pol', eq: 'ẋ = y,  ẏ = (1 − x²)y − x' },
+};
+
+export const VectorFieldArtifact: React.FC<ArtifactProps> = ({ onExport }) => {
+  const [preset, setPreset] = useState<VectorFieldPresetId>('damped');
+  const [x0, setX0] = useState(2.2);
+  const [y0, setY0] = useState(0.8);
+
+  const { arrows, trajPath, startSvg } = useMemo(() => {
+    const w = 520;
+    const h = 216;
+    const range = 3.2;
+    const sx = (x: number) => w / 2 + (x / range) * (w / 2 - 28);
+    const sy = (y: number) => h / 2 - (y / range) * (h / 2 - 20);
+
+    const vecs: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+    for (let gx = -3; gx <= 3; gx += 0.75) {
+      for (let gy = -3; gy <= 3; gy += 0.75) {
+        const { dx, dy } = evalVectorField(preset, gx, gy);
+        const mag = Math.hypot(dx, dy);
+        if (mag < 1e-4) continue;
+        const len = 11;
+        const x1 = sx(gx);
+        const y1 = sy(gy);
+        vecs.push({
+          x1,
+          y1,
+          x2: x1 + (dx / mag) * len,
+          y2: y1 - (dy / mag) * len,
+        });
+      }
+    }
+
+    const pts = integratePhaseTrajectory(preset, x0, y0, 0.05, 160);
+    const path = pts.length > 1 ? `M ${pts.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' L ')}` : '';
+    return { arrows: vecs, trajPath: path, startSvg: { x: sx(x0), y: sy(y0) } };
+  }, [preset, x0, y0]);
+
+  return (
+    <div className="shell-outer my-5">
+      <div className="flex items-center justify-between px-3 py-2 text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="fw-510 text-[var(--fg)]">ODE Vector Field &amp; RK4 Phase Portrait</span>
+          <span className="mono text-[10.5px] px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted)]">
+            Interactive ODE
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {(['harmonic', 'damped', 'saddle', 'vanderpol'] as VectorFieldPresetId[]).map((p) => (
+            <button
+              key={p}
+              onClick={() => setPreset(p)}
+              className={`btn-quiet px-2 py-0.5 rounded text-[10.5px] border ${
+                preset === p
+                  ? 'border-[var(--accent)] bg-[var(--surface-elevated)] text-[var(--fg)] fw-510'
+                  : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]'
+              }`}
+            >
+              {VF_LABELS[p].name}
+            </button>
+          ))}
+          {onExport && (
+            <button
+              onClick={onExport}
+              className="btn-quiet flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border border-[var(--border)] text-[var(--fg-2)] hover:text-[var(--fg)]"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="shell-inner p-3 space-y-3">
+        <svg viewBox="0 0 520 216" className="w-full h-[216px] rounded-[6px] bg-[var(--bg)] border border-[var(--border-soft)]">
+          <line x1="28" y1="108" x2="492" y2="108" stroke="var(--border-soft)" />
+          <line x1="260" y1="20" x2="260" y2="196" stroke="var(--border-soft)" />
+          {arrows.map((a, idx) => (
+            <line key={idx} x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke="var(--border)" strokeWidth="1.2" strokeLinecap="round" />
+          ))}
+          {trajPath && <path d={trajPath} fill="none" stroke="var(--accent)" strokeWidth="2.2" />}
+          <circle cx={startSvg.x} cy={startSvg.y} r="4.5" fill="#10b981" />
+        </svg>
+
+        <div className="grid grid-cols-2 gap-3 text-[11.5px]">
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Initial x₀</span>
+              <span className="mono text-[var(--fg)]">{x0.toFixed(1)}</span>
+            </div>
+            <input type="range" min={-2.8} max={2.8} step={0.2} value={x0} onChange={(e) => setX0(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+          <label className="space-y-1">
+            <div className="flex justify-between text-[var(--muted)]">
+              <span>Initial y₀</span>
+              <span className="mono text-[var(--fg)]">{y0.toFixed(1)}</span>
+            </div>
+            <input type="range" min={-2.8} max={2.8} step={0.2} value={y0} onChange={(e) => setY0(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+          </label>
+        </div>
+
+        <div className="mono text-[11px] text-[var(--muted)] pt-2 border-t border-[var(--border-soft)]">
+          System: <strong className="text-[var(--fg)]">{VF_LABELS[preset].eq}</strong> · RK4 trajectory from ({x0.toFixed(1)}, {y0.toFixed(1)})
+        </div>
       </div>
     </div>
   );

@@ -8,12 +8,14 @@ import {
 } from '../lib/themeCustomizer';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { computeVaultStats } from '../lib/vaultStats';
+import { parseVaultBundle, serializeVaultBundle } from '../lib/vaultBundle';
 import type { CodexRuntimeInfo } from '../../electron/codexAgent';
 
 export const SettingsView: React.FC = () => {
   const {
     notes,
     vaultName,
+    customFolders,
     themeId,
     setTheme,
     useSerifHeadings,
@@ -125,7 +127,62 @@ export const SettingsView: React.FC = () => {
             <div className="shell-outer">
               <div className="flex items-center justify-between px-3.5 py-2 text-[11.5px]">
                 <span className="fw-510 text-[var(--fg)]">{vaultName} — Study Telemetry</span>
-                <span className="mono text-[10.5px] text-[var(--meta)]">~{vs.readingMinutes} min read</span>
+                <div className="flex items-center gap-2">
+                  <span className="mono text-[10.5px] text-[var(--meta)]">~{vs.readingMinutes} min read</span>
+                  <button
+                    onClick={async () => {
+                      const json = serializeVaultBundle(vaultName, customFolders, notes);
+                      const filename = `${vaultName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.mushin.json`;
+                      if (window.mushin?.exportTextFile) {
+                        const res = await window.mushin.exportTextFile(filename, json, 'Mushin Vault Backup', 'json');
+                        if (res.ok) showToast(`Exported full vault backup: ${filename}`);
+                      } else {
+                        const blob = new Blob([json], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = filename;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        showToast(`Downloaded ${filename}`);
+                      }
+                    }}
+                    className="btn-quiet px-2 py-0.5 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] text-[10.5px] text-[var(--fg-2)] hover:text-[var(--fg)]"
+                  >
+                    Backup Vault
+                  </button>
+                  <label className="btn-quiet px-2 py-0.5 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] text-[10.5px] text-[var(--fg-2)] hover:text-[var(--fg)] cursor-pointer">
+                    <span>Restore</span>
+                    <input
+                      type="file"
+                      accept=".json"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const raw = typeof reader.result === 'string' ? reader.result : '';
+                          const { bundle, error } = parseVaultBundle(raw);
+                          if (!bundle) {
+                            showToast(error || 'Invalid vault backup');
+                            return;
+                          }
+                          useWorkspaceStore.setState({
+                            vaultName: bundle.vaultName,
+                            customFolders: bundle.customFolders,
+                            notes: bundle.notes,
+                            activeNoteId: bundle.notes[0].id,
+                            openTabIds: [bundle.notes[0].id],
+                          });
+                          showToast(`Restored "${bundle.vaultName}" (${bundle.notes.length} notes)`);
+                        };
+                        reader.readAsText(file);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
               <div className="shell-inner p-3 grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
                 {[

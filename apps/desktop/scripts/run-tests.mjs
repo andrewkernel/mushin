@@ -43,6 +43,11 @@ const circuitMath = await loadTsModule('src/lib/circuitMath.ts');
 const chemMath = await loadTsModule('src/lib/chemMath.ts');
 const regressionMath = await loadTsModule('src/lib/regressionMath.ts');
 const complexMath = await loadTsModule('src/lib/complexMath.ts');
+const semanticSearch = await loadTsModule('src/lib/semanticSearch.ts');
+const studyAnalytics = await loadTsModule('src/lib/studyAnalytics.ts');
+const surface3dMath = await loadTsModule('src/lib/surface3dMath.ts');
+const studyPlanner = await loadTsModule('src/lib/studyPlanner.ts');
+const vaultBundle = await loadTsModule('src/lib/vaultBundle.ts');
 
 test('mathParser: detects x^2+4 with grouped exponent alternate', () => {
   const text = 'Consider x^2+4';
@@ -414,4 +419,58 @@ test('complexMath: computes polar form, product, and quotient accurately', () =>
   assert.equal(res.product.im, 3);
   // (3 + 4i) / i = 4 - 3i
   assert.ok(res.quotient && Math.abs(res.quotient.re - 4) < 1e-9 && Math.abs(res.quotient.im + 3) < 1e-9);
+});
+
+test('semanticSearch: finds related notes via TF-IDF cosine + LaTeX tokens and retrieves RAG chunks', () => {
+  const related = semanticSearch.findRelatedNotes(sampleVault.SAMPLE_NOTES[0], sampleVault.SAMPLE_NOTES, 3);
+  assert.ok(Array.isArray(related));
+  const chunks = semanticSearch.retrieveVaultRagChunks('singular value decomposition matrix', sampleVault.SAMPLE_NOTES, 'nonexistent', 2);
+  assert.ok(chunks.length >= 1);
+  assert.equal(chunks[0].noteId, 'svd');
+});
+
+test('studyAnalytics: computes 56-day heatmap and consecutive streak days', () => {
+  const now = new Date(2026, 11, 8, 12, 0, 0).getTime();
+  const d0 = studyAnalytics.formatLocalDateKey(now);
+  const d1 = studyAnalytics.formatLocalDateKey(now - 86_400_000);
+  const logs = {
+    [d1]: { date: d1, cardsReviewed: 5, examsCompleted: 0, minutesStudied: 25 },
+    [d0]: { date: d0, cardsReviewed: 8, examsCompleted: 1, minutesStudied: 30 },
+  };
+  const summary = studyAnalytics.computeStudyAnalytics(logs, 56, now);
+  assert.equal(summary.currentStreak, 2);
+  assert.equal(summary.totalReviews, 13);
+  assert.equal(summary.totalExams, 1);
+  assert.equal(summary.heatmapDays.length, 56);
+});
+
+test('surface3dMath: generates sorted 3D quads and integrates RK4 ODE trajectories', () => {
+  const quads = surface3dMath.buildProjectedSurfaceQuads('saddle', 35, 50, 10);
+  assert.equal(quads.length, 100);
+  assert.ok(quads[0].depth <= quads[quads.length - 1].depth);
+
+  // Harmonic oscillator conserves x^2 + y^2 = r^2 under RK4
+  const traj = surface3dMath.integratePhaseTrajectory('harmonic', 2, 0, 0.05, 100);
+  const last = traj[traj.length - 1];
+  assert.ok(Math.abs(Math.hypot(last.x, last.y) - 2) < 1e-3);
+});
+
+test('studyPlanner: sorts incomplete upcoming deadlines before completed items', () => {
+  const sorted = studyPlanner.sortPlannerItems([
+    { id: '1', title: 'Done', course: 'Math', kind: 'pset', dueDate: '2026-12-01', completed: true },
+    { id: '2', title: 'Later', course: 'Math', kind: 'exam', dueDate: '2026-12-20', completed: false },
+    { id: '3', title: 'Soon', course: 'Physics', kind: 'exam', dueDate: '2026-12-10', completed: false },
+  ]);
+  assert.equal(sorted[0].id, '3');
+  assert.equal(sorted[1].id, '2');
+  assert.equal(sorted[2].id, '1');
+});
+
+test('vaultBundle: serializes and restores portable .mushin.json vault archives cleanly', () => {
+  const json = vaultBundle.serializeVaultBundle('MIT-STEM', ['MATH 240'], sampleVault.SAMPLE_NOTES);
+  const { bundle, error } = vaultBundle.parseVaultBundle(json);
+  assert.equal(error, undefined);
+  assert.ok(bundle && bundle.notes.length === sampleVault.SAMPLE_NOTES.length);
+  assert.equal(bundle.vaultName, 'MIT-STEM');
+  assert.equal(vaultBundle.parseVaultBundle('{"bad":true}').bundle, null);
 });

@@ -55,7 +55,9 @@ import {
   ProbabilityArtifact,
   ProjectileArtifact,
   RegressionArtifact,
+  Surface3DArtifact,
   SvdArtifact,
+  VectorFieldArtifact,
 } from './Artifacts';
 
 /* -------------------------------------------------------------------------- */
@@ -139,8 +141,8 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
       continue;
     }
 
-    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit | chem | regress | complex
-    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex)\s*$/i);
+    // 1. Embedded Interactive Artifact directive: :::artifact projectile | svd | plot | diagram | compute | fourier | prob | matrix | calc | circuit | chem | regress | complex | surface3d | vectorfield
+    const artifactMatch = trimmed.match(/^:::artifact\s+(projectile|svd|plot|diagram|compute|fourier|prob|matrix|calc|circuit|chem|regress|complex|surface3d|vectorfield)\s*$/i);
     if (artifactMatch) {
       content.push({
         type: 'artifactBlock',
@@ -158,7 +160,9 @@ export function markdownToTiptapDoc(markdown: string): JSONContent {
             | 'circuit'
             | 'chem'
             | 'regress'
-            | 'complex',
+            | 'complex'
+            | 'surface3d'
+            | 'vectorfield',
         },
       });
       i++;
@@ -384,7 +388,7 @@ export function tiptapDocToMarkdown(doc: JSONContent): string {
       }
       case 'artifactBlock': {
         const rawKind = String(block.attrs?.artifactType || 'projectile');
-        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex'].includes(rawKind)
+        const kind = ['svd', 'plot', 'diagram', 'compute', 'fourier', 'prob', 'matrix', 'calc', 'circuit', 'chem', 'regress', 'complex', 'surface3d', 'vectorfield'].includes(rawKind)
           ? rawKind
           : 'projectile';
         out.push(`:::artifact ${kind}`);
@@ -594,6 +598,22 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     icon: <Sigma className="w-4 h-4" />,
   },
   {
+    id: 'surface3d',
+    command: '/surface3d',
+    title: '3D Multivariable Surface Plotter',
+    description: 'Interactive z = f(x, y) 3D mesh with yaw/pitch camera controls',
+    keywords: ['3d', 'surface', 'multivariable', 'mesh', 'calc3', 'saddle', 'gaussian', 'artifact'],
+    icon: <Waves className="w-4 h-4" />,
+  },
+  {
+    id: 'vectorfield',
+    command: '/vectorfield',
+    title: 'ODE Vector Field & Phase Portrait',
+    description: 'Interactive 2D vector field with RK4 integrated trajectories',
+    keywords: ['vector', 'field', 'ode', 'phase', 'portrait', 'rk4', 'diffyq', 'artifact'],
+    icon: <TrendingUp className="w-4 h-4" />,
+  },
+  {
     id: 'compute',
     command: '/compute',
     title: 'STEM Compute Cell',
@@ -752,6 +772,10 @@ const ArtifactBlockNodeView: React.FC<NodeViewProps> = ({ node, deleteNode, exte
         <RegressionArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : rawType === 'complex' ? (
         <ComplexArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'surface3d' ? (
+        <Surface3DArtifact onExport={() => callbacksRef.current.onExportHtml()} />
+      ) : rawType === 'vectorfield' ? (
+        <VectorFieldArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       ) : (
         <ProjectileArtifact onExport={() => callbacksRef.current.onExportHtml()} />
       )}
@@ -1616,6 +1640,26 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           .focus()
           .insertContent([
             { type: 'artifactBlock', attrs: { artifactType: 'complex' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'surface3d': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'surface3d' } },
+            { type: 'paragraph' },
+          ])
+          .run();
+        break;
+      }
+      case 'vectorfield': {
+        ed.chain()
+          .focus()
+          .insertContent([
+            { type: 'artifactBlock', attrs: { artifactType: 'vectorfield' } },
             { type: 'paragraph' },
           ])
           .run();

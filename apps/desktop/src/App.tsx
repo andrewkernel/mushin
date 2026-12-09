@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpen,
+  Calendar,
   CheckCircle2,
   FileCode,
   FilePlus,
@@ -45,6 +46,7 @@ const GraphView = lazy(() => import('./components/GraphView').then((m) => ({ def
 const AudioView = lazy(() => import('./components/AudioView').then((m) => ({ default: m.AudioView })));
 const PracticeView = lazy(() => import('./components/PracticeView').then((m) => ({ default: m.PracticeView })));
 const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
+const StudyPlannerView = lazy(() => import('./components/StudyPlannerView').then((m) => ({ default: m.StudyPlannerView })));
 const RightSidebar = lazy(() => import('./components/RightSidebar').then((m) => ({ default: m.RightSidebar })));
 
 interface PaletteEntry {
@@ -635,6 +637,7 @@ export const App: React.FC = () => {
     graph: 'Knowledge Graph & Mind Map',
     audio: 'Lecture Audio Intelligence',
     practice: 'Practice Session (On-Demand)',
+    planner: 'Course & Exam Study Planner',
     settings: 'Appearance & AI Providers',
   };
 
@@ -705,6 +708,7 @@ export const App: React.FC = () => {
               {[
                 { id: 'graph' as WorkspaceMode, label: 'Knowledge Graph', icon: <Network className="w-4 h-4" /> },
                 { id: 'audio' as WorkspaceMode, label: 'Lecture Audio', icon: <Mic className="w-4 h-4" /> },
+                { id: 'planner' as WorkspaceMode, label: 'Study Planner', icon: <Calendar className="w-4 h-4" /> },
                 { id: 'settings' as WorkspaceMode, label: 'Themes & AI', icon: <Settings className="w-4 h-4" /> },
               ].map((item) => {
                 const active = mode === item.id;
@@ -1405,6 +1409,7 @@ export const App: React.FC = () => {
               {mode === 'graph' && <GraphView />}
               {mode === 'audio' && <AudioView />}
               {mode === 'practice' && <PracticeView />}
+              {mode === 'planner' && <StudyPlannerView />}
               {mode === 'settings' && <SettingsView />}
             </Suspense>
           </main>

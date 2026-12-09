@@ -3,7 +3,7 @@ import { SAMPLE_NOTES, type NoteItem } from '../data/sampleVault';
 import { THEMES, applyThemeTokens, type ThemeDefinition } from '../lib/themes';
 import { applyThemeCustomizations } from '../lib/themeCustomizer';
 
-export type WorkspaceMode = 'editor' | 'graph' | 'audio' | 'practice' | 'settings';
+export type WorkspaceMode = 'editor' | 'graph' | 'audio' | 'practice' | 'planner' | 'settings';
 export type RightPanelTab = 'codex' | 'inspector';
 export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high' | 'xhigh';
 export type AiProviderKind = 'codex' | 'ollama' | 'api';

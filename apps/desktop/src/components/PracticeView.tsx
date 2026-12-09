@@ -28,6 +28,11 @@ import {
   type Flashcard,
   type ReviewGrade,
 } from '../lib/spacedRepetition';
+import {
+  computeStudyAnalytics,
+  loadStudyLogs,
+  recordStudyEvent,
+} from '../lib/studyAnalytics';
 import { MathBlock } from './MathText';
 
 const InlineMathText: React.FC<{ text: string }> = ({ text }) => {
@@ -81,6 +86,13 @@ export const PracticeView: React.FC = () => {
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [cardIdx, setCardIdx] = useState(0);
   const [cardFlipped, setCardFlipped] = useState(false);
+  const [studyLogs, setStudyLogs] = useState(() => loadStudyLogs());
+  const [creatingCard, setCreatingCard] = useState(false);
+  const [newCardFront, setNewCardFront] = useState('');
+  const [newCardBack, setNewCardBack] = useState('');
+  const [newCardLatex, setNewCardLatex] = useState('');
+
+  const studyAnalytics = useMemo(() => computeStudyAnalytics(studyLogs, 56), [studyLogs]);
 
   useEffect(() => {
     if (examStatus !== 'active') return;
@@ -117,6 +129,7 @@ export const PracticeView: React.FC = () => {
     if (!cur) return;
     const updated = scheduleSm2(cur, grade);
     persistSrsCard(updated);
+    setStudyLogs(recordStudyEvent('card', 1));
     setFlashcards((list) => list.map((c) => (c.id === updated.id ? updated : c)));
     setCardFlipped(false);
     setCardIdx((i) => (i + 1) % Math.max(1, flashcards.length));
@@ -359,7 +372,10 @@ export const PracticeView: React.FC = () => {
                     </span>
                   </div>
                   <button
-                    onClick={() => setExamStatus('submitted')}
+                    onClick={() => {
+                      setStudyLogs(recordStudyEvent('exam', 1));
+                      setExamStatus('submitted');
+                    }}
                     className="btn-tactile h-8 px-3.5 rounded-[7px] text-[12px] fw-510"
                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
                   >
@@ -507,6 +523,101 @@ export const PracticeView: React.FC = () => {
         {/* SM-2 Flashcards Mode */}
         {studyTab === 'flashcards' && (
           <div className="space-y-4">
+            {/* 56-Day Study Streak & Review Heatmap */}
+            <div className="shell-outer">
+              <div className="flex items-center justify-between px-3.5 py-2 text-[11.5px]">
+                <span className="fw-510 text-[var(--fg)]">
+                  Study Streak: {studyAnalytics.currentStreak}d · Today: {studyAnalytics.todayReviews} cards · Total: {studyAnalytics.totalReviews}
+                </span>
+                <button
+                  onClick={() => setCreatingCard((v) => !v)}
+                  className="btn-quiet px-2 py-0.5 rounded-[5px] border border-[var(--border)] bg-[var(--bg)] text-[11px] text-[var(--fg)] hover:border-[var(--accent)]"
+                >
+                  {creatingCard ? 'Cancel' : '+ New Card'}
+                </button>
+              </div>
+              <div className="shell-inner p-3 space-y-3">
+                <div className="grid grid-cols-14 sm:grid-cols-28 gap-1">
+                  {studyAnalytics.heatmapDays.map((d) => (
+                    <div
+                      key={d.date}
+                      title={`${d.date}: ${d.count} study actions`}
+                      className="h-3 rounded-[2px] border border-[var(--border-soft)]"
+                      style={{
+                        backgroundColor:
+                          d.level === 0
+                            ? 'var(--bg)'
+                            : d.level === 1
+                              ? 'color-mix(in srgb, var(--accent) 25%, var(--bg))'
+                              : d.level === 2
+                                ? 'color-mix(in srgb, var(--accent) 50%, var(--bg))'
+                                : d.level === 3
+                                  ? 'color-mix(in srgb, var(--accent) 75%, var(--bg))'
+                                  : 'var(--accent)',
+                      }}
+                    />
+                  ))}
+                </div>
+
+                {creatingCard && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!newCardFront.trim() || !newCardBack.trim()) return;
+                      const customCard: Flashcard = {
+                        id: `custom-fc-${Date.now()}`,
+                        sourceNote: activeNote.title,
+                        front: newCardFront.trim(),
+                        back: newCardBack.trim(),
+                        latex: newCardLatex.trim() || undefined,
+                        intervalDays: 1,
+                        easeFactor: 2.5,
+                        repetitions: 0,
+                        dueAt: Date.now(),
+                      };
+                      persistSrsCard(customCard);
+                      setFlashcards((prev) => [customCard, ...prev]);
+                      setCardIdx(0);
+                      setCardFlipped(false);
+                      setNewCardFront('');
+                      setNewCardBack('');
+                      setNewCardLatex('');
+                      setCreatingCard(false);
+                      showToast('Added custom SM-2 flashcard');
+                    }}
+                    className="pt-2 border-t border-[var(--border-soft)] space-y-2 text-[12px]"
+                  >
+                    <input
+                      value={newCardFront}
+                      onChange={(e) => setNewCardFront(e.target.value)}
+                      placeholder="Front prompt (e.g. State the Spectral Theorem for symmetric matrices)"
+                      className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                    />
+                    <input
+                      value={newCardBack}
+                      onChange={(e) => setNewCardBack(e.target.value)}
+                      placeholder="Back explanation"
+                      className="w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                    />
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={newCardLatex}
+                        onChange={(e) => setNewCardLatex(e.target.value)}
+                        placeholder="Optional LaTeX formula (e.g. A = Q \Lambda Q^T)"
+                        className="flex-1 h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] mono text-[11.5px] text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+                      />
+                      <button
+                        type="submit"
+                        className="btn-tactile h-8 px-3 rounded-[6px] text-[12px] fw-510"
+                        style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-on)' }}
+                      >
+                        Add Card
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
             {flashcards.length === 0 ? (
               <div className="shell-outer">
                 <div className="shell-inner p-6 text-center text-[13px] text-[var(--muted)]">
